@@ -2,13 +2,13 @@
 
 ## 安装前
 
-1. 装好 DeepSeek Harness 0.2.x，确认 `dsh --version` 能运行。
+1. 装好 DeepSeek Harness 0.2–0.4（0.4 宿主要求 Node `^24.22.3 || >=26.13.1`），确认 `dsh --version` 能运行。
 2. 确认你平时用的 profile 名字。Web 默认常常是 `web`，桌面版是 `desktop`。
 3. 不需要再申请 OpenAI 或 Google 的密钥。教学使用这个 profile 里已经接好的模型。
 
 ## 安装
 
-已发布到 npm（latest 为 **0.2.1**）：
+已发布到 npm（0.3.0 起适配 DSH 0.4）：
 
 ```sh
 dsh plugin --profile web add dsh-tutorflow
@@ -34,7 +34,7 @@ dsh plugin --profile web add ./dsh-tutorflow
 
 1. 重启该 profile。
 2. **插件**页面里能看到 `dsh-tutorflow`，标题与描述是中文（或英文界面下的英文），有图标。
-3. Web 会话标题栏出现「教学」按钮。
+3. Web 会话标题栏出现「教学」按钮；DSH 0.4 侧栏底部也有一个「教学」入口。
 4. 开一个新会话，随便问一个没预设过的知识点，例如「为什么天空是蓝色的？」。
    正常表现是：老师先问你一句现状，而不是直接给你一段科普；答完之后只问一个问题；
    你答错了会换一种讲法，而不是把刚才的话再说一遍。
@@ -47,7 +47,7 @@ dsh plugin --profile web add ./dsh-tutorflow
 dsh plugin --profile web remove dsh-tutorflow
 ```
 
-重启 profile。标题栏的「教学」按钮、七个 `tutorflow_*` 工具和系统提示段会一起消失。
+重启 profile。标题栏与侧栏的「教学」按钮、八个 `tutorflow_*` 工具和系统提示段会一起消失。
 原有的文件、终端、模型配置不会被这个插件改写，卸载后应保持原样。
 
 学习记录默认留在：

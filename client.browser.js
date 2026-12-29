@@ -118,6 +118,7 @@ window.__ModuleLoader__.load({
     }
 
     function plot(fn, xMin, xMax, color, title) {
+      if (!isFinite(xMin) || !isFinite(xMax) || !(xMax > xMin)) throw new Error('右端必须大于左端')
       var pts = []
       var yMin = Infinity
       var yMax = -Infinity
@@ -136,7 +137,6 @@ window.__ModuleLoader__.load({
       yMin -= padY; yMax += padY
       if (yMin > 0) yMin = 0
       if (yMax < 0) yMax = 0
-      if (!(xMax > xMin)) throw new Error('右端必须大于左端')
 
       var x0 = PAD.l, x1 = W - PAD.r, y0 = PAD.t, y1 = H - PAD.b
       function X(x) { return x0 + ((x - xMin) / (xMax - xMin)) * (x1 - x0) }
@@ -204,8 +204,8 @@ window.__ModuleLoader__.load({
 
     function Panel(props) {
       var exprS = React.useState('exp(-x^2/2)')
-      var minS = React.useState(-4)
-      var maxS = React.useState(4)
+      var minS = React.useState('-4')
+      var maxS = React.useState('4')
       var muS = React.useState(0)
       var sigS = React.useState(1)
       var zoomS = React.useState(100)
@@ -216,7 +216,10 @@ window.__ModuleLoader__.load({
       var error = ''
       try {
         var fn = compile(exprS[0])
-        markup = plot(fn, Math.min(minS[0], maxS[0] - 0.01), Math.max(maxS[0], minS[0] + 0.01), '#c23b22', 'y = ' + exprS[0])
+        var lo = Number(minS[0])
+        var hi = Number(maxS[0])
+        if (String(minS[0]).trim() === '' || String(maxS[0]).trim() === '' || !isFinite(lo) || !isFinite(hi)) throw new Error('左右端要填数字')
+        markup = plot(fn, lo, hi, '#c23b22', 'y = ' + exprS[0])
       } catch (e) {
         error = String(e && e.message ? e.message : e)
       }
@@ -247,8 +250,8 @@ window.__ModuleLoader__.load({
         h('h3', { style: { fontSize: 13, margin: '12px 0 6px' } }, '本地画一张函数图'),
         Field({ label: '表达式（变量 x）', value: exprS[0], set: exprS[1] }),
         h('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 } },
-          Field({ label: '左端', value: String(minS[0]), set: function (v) { minS[1](Number(v) || 0) } }),
-          Field({ label: '右端', value: String(maxS[0]), set: function (v) { maxS[1](Number(v) || 0) } })),
+          Field({ label: '左端', value: minS[0], set: minS[1] }),
+          Field({ label: '右端', value: maxS[0], set: maxS[1] }))),
         error
           ? h('p', { style: { fontSize: 12, color: '#c23b22' } }, '画不出来：' + error)
           : h('div', { style: { width: zoomS[0] + '%', maxWidth: '100%' }, dangerouslySetInnerHTML: { __html: markup } }),
@@ -292,6 +295,16 @@ window.__ModuleLoader__.load({
             name: 'conversation.session.header.actions',
             id: 'tutorflow',
             order: 40,
+          }, TutorButton)
+        })
+        // DSH 0.4 新增侧栏底部动作位：没有打开会话时也能进教学面板。
+        // 旧版没有这个插槽，inject 的回调不会被调用，行为与以前一致。
+        ctx.slots.inject('sidebar.footer.action', function () {
+          ctx.slots.register({
+            name: 'sidebar.footer.action',
+            id: 'tutorflow',
+            order: 40,
+            label: '教学',
           }, TutorButton)
         })
       },
