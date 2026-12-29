@@ -13,6 +13,7 @@ import { classify } from '../lib/taxonomy.js'
 import { createStore, normalize } from '../lib/store.js'
 import { apply, createTutorTools, name } from '../index.js'
 import { recallLocal, recallSessions } from '../lib/recall.js'
+import { chartWorth } from '../lib/moves.js'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const forbidden = /openai\.com|googleapis\.com|jsdelivr\.net|unpkg\.com|fonts\.gstatic|cdnjs\.cloudflare/
@@ -771,7 +772,7 @@ test('回忆：DSH 0.4 会话搜索只搜当前工作区并排除当前会话', 
 
 test('适配 DSH 0.4：版本范围放宽且客户端注册侧栏入口', () => {
   const pkg = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8'))
-  assert.equal(pkg.version, '0.3.0')
+  assert.equal(pkg.version, '0.3.1')
   assert.match(pkg.engines.dsh, /<0\.5\.0-0/)
   for (const range of Object.values(pkg.peerDependencies)) assert.match(range, /<0\.5\.0-0/)
   const client = readFileSync(path.join(root, 'client.browser.js'), 'utf8')
@@ -780,4 +781,18 @@ test('适配 DSH 0.4：版本范围放宽且客户端注册侧栏入口', () => 
   // 绘图区间先校验再采样；左右端保留原始输入，负号与空值可输入
   assert.ok(client.indexOf("右端必须大于左端") < client.indexOf('var pts = []'))
   assert.equal(client.includes('Number(v) || 0'), false)
+})
+
+test('主动配图：全部知识类型都有建议图型，措辞默认画', () => {
+  assert.equal(chartWorth('concept'), 'concept_map')
+  assert.equal(chartWorth('open'), 'table')
+  assert.equal(chartWorth('mixed'), 'concept_map')
+  assert.equal(chartWorth('skill'), 'flowchart')
+  assert.equal(chartWorth('fact'), null)
+  const prompt = readFileSync(path.join(root, 'lib/prompt.js'), 'utf8')
+  assert.match(prompt, /主动配图/)
+  assert.equal(prompt.includes('图只在确实帮助理解时才画'), false)
+  const coach = formatCoach({ modeLabel:'x', mode:'teach', phase:'teach', knowledgeType:'concept', say:'讲', forbid:[], chartSuggestion:'concept_map' })
+  assert.match(coach, /默认配一张图/)
+  assert.match(coach, /what-if/)
 })

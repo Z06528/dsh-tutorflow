@@ -147,7 +147,7 @@ export function createTutorTools(store, host = {}) {
       description:
         '用本地 SVG 画出当前讲解真正需要的那一张图，不访问网络。支持函数曲线、正态密度与分布函数、积分区域、坐标、'
         + '知识结构、流程图、离散连续对照，以及跨学科通用的柱状图、多曲线对照、表格、结构树、时间线、代码执行追踪。'
-        + '图只在确实帮助理解时画。',
+        + '主动调用：讲到关系、变化、结构、对照、流程就配图，不要等学生要求；图确实帮不上忙才不画。',
       properties: {
         kind: { type: 'string', enum: PLOT_ENUM, description: '图形类型。' },
         title: { type: 'string', description: '图题，写清这张图在说明什么。' },
