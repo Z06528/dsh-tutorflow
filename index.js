@@ -1,13 +1,14 @@
 /**
- * TutorFlow 宿主插件（DeepSeek Harness 0.2.x）。
+ * TutorFlow 宿主插件（DeepSeek Harness 0.2.x–0.4.x）。
  *
- * 注册七件事：七个教学工具、一段系统提示、一个运行时技能。
+ * 注册八个教学工具、一段系统提示、一个运行时技能。
  * 它自己不调用任何模型——讲解内容由宿主当前配置的模型生成，
  * 这个插件负责把「像一位好老师那样教」所需要的形状、状态和记忆管起来。
  */
 import { dispatch, emptyState, formatCoach } from './lib/engine.js'
 import { promptSectionText, skillBody } from './lib/prompt.js'
 import { createStore, resolveDataDir } from './lib/store.js'
+import { recallLocal, recallSessions } from './lib/recall.js'
 
 export const name = 'tutorflow'
 export const inject = ['tools', 'systemPrompt', 'skills']
@@ -46,8 +47,8 @@ function tool({ name: toolName, description, properties, required, run }) {
         return [{ type: 'text', text: formatCoach(value) }]
       },
     },
-    async execute(args) {
-      return run(args && typeof args === 'object' ? args : {})
+    async execute(args, exec) {
+      return run(args && typeof args === 'object' ? args : {}, exec)
     },
   }
 }
@@ -66,10 +67,12 @@ const STEP_ITEM = {
 }
 
 /**
- * 构造七个工具。
+ * 构造八个工具。
  * @param {object} store createStore 返回的存储对象。
+ * @param {object} [host] 宿主可选能力：sessionSearch 为 DSH 0.4 的会话全文搜索服务
+ *   （或返回它的函数），没有时 tutorflow_recall 只查本地学习记录。
  */
-export function createTutorTools(store) {
+export function createTutorTools(store, host = {}) {
   const commit = (action) => {
     const { state, result } = dispatch(store.read(), action)
     store.write(state)
@@ -216,6 +219,50 @@ export function createTutorTools(store) {
       required: ['action'],
       run: (args) => commit({ type: 'progress', ...args }),
     }),
+    tool({
+      name: 'tutorflow_recall',
+      description:
+        '回忆以前学过的内容：查本地学习记录里的知识点掌握度、错题与当前路线；宿主是 DSH 0.4 且启用会话全文搜索时，'
+        + '还会搜当前工作区以前的会话里讲过的话。学生问「上次讲的那个」「我之前错在哪」、或新话题与旧知识相关时先调用，'
+        + '把旧知识接上再往下教。只读，不改变学习状态。',
+      properties: {
+        query: { type: 'string', description: '要回忆的知识点或关键词，例如「概率密度」或「链式法则」。' },
+        limit: { type: 'integer', description: '最多返回几条，默认 8，上限 20。' },
+      },
+      required: ['query'],
+      run: async (args, exec) => {
+        const query = String(args.query || '').trim()
+        const limit = Math.max(1, Math.min(20, Number(args.limit) || 8))
+        const state = safeRead(store)
+        const local = recallLocal(state, query, limit)
+        let sessions = null
+        try {
+          const service = typeof host.sessionSearch === 'function' ? host.sessionSearch() : host.sessionSearch
+          sessions = await recallSessions(service, {
+            query,
+            cwd: exec?.agent?.session?.header?.cwd,
+            sessionId: exec?.agent?.session?.id,
+            signal: exec?.signal,
+            limit: Math.min(5, limit),
+          })
+        } catch {
+          sessions = null
+        }
+        return {
+          mode: state.mode || 'scaffold',
+          modeLabel: '回忆',
+          phase: state.phase || 'idle',
+          knowledgeType: state.knowledgeType || 'concept',
+          subject: state.subject || '',
+          say: local.length || sessions?.length
+            ? '把下面找到的旧记录接上：先用一句话提醒学生上次学到哪、错在哪，再决定是复习还是往下讲。不要把记录原文念出来。'
+            : '本地记录和以前的会话里都没有找到相关内容。不要假装记得，按新话题正常开始教学。',
+          forbid: ['不要编造学生以前学过或错过的内容。', '不要一次抛出多条旧记录逐条盘问。'],
+          ask: '',
+          recall: { query, local, sessions },
+        }
+      },
+    }),
   ]
 }
 
@@ -228,7 +275,7 @@ export function apply(ctx, options = {}) {
       return dispose
     }
   }
-  for (const definition of createTutorTools(store)) {
+  for (const definition of createTutorTools(store, { sessionSearch: () => (typeof ctx.get === 'function' ? ctx.get('sessionSearch') : ctx.sessionSearch) })) {
     effect(() => ctx.tools.register(definition))
   }
   if (ctx.systemPrompt?.section) {

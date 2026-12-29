@@ -11,7 +11,8 @@ import { dueForReview, normalizeConcept, summarize } from '../lib/mastery.js'
 import { normalizeQuestion } from '../lib/plan.js'
 import { classify } from '../lib/taxonomy.js'
 import { createStore, normalize } from '../lib/store.js'
-import { apply, name } from '../index.js'
+import { apply, createTutorTools, name } from '../index.js'
+import { recallLocal, recallSessions } from '../lib/recall.js'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const forbidden = /openai\.com|googleapis\.com|jsdelivr\.net|unpkg\.com|fonts\.gstatic|cdnjs\.cloudflare/
@@ -507,7 +508,7 @@ test('插件可装载也可卸下，不改全局对象', () => {
     apply(ctx, { dataDir: dir })
     assert.equal(name, 'tutorflow')
     assert.deepEqual(registered.map((t) => t.name).sort(), [
-      'tutorflow_answer', 'tutorflow_hint', 'tutorflow_mode', 'tutorflow_plan', 'tutorflow_plot', 'tutorflow_progress', 'tutorflow_start',
+      'tutorflow_answer', 'tutorflow_hint', 'tutorflow_mode', 'tutorflow_plan', 'tutorflow_plot', 'tutorflow_progress', 'tutorflow_recall', 'tutorflow_start',
     ])
     assert.equal(sections.length, 1)
     assert.equal(sections[0].interpolate, false)
@@ -544,7 +545,7 @@ test('所有工具的参数与输出 schema 都在 DSH 支持的子集内', () =
   }
   try {
     apply(ctx, { dataDir: dir })
-    assert.equal(tools.length, 7)
+    assert.equal(tools.length, 8)
     for (const tool of tools) {
       assertSupportedSchema(tool.parameters, `${tool.name}.parameters`)
       assertSupportedSchema(tool.output.schema, `${tool.name}.output`)
@@ -726,3 +727,57 @@ function walk(dir) {
 
 void writeFileSync
 void LAPLACE_EXAM
+
+test('回忆：本地记录能找回知识点与错题，且不改状态', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'tutorflow-recall-'))
+  try {
+    const store = createStore(dir)
+    let { state } = dispatch(emptyState(), { type: 'start', question: '什么是概率密度函数？' })
+    state = dispatch(state, { type: 'answer', text: '密度就是概率', verdict: 'incorrect', errorType: 'concept' }).state
+    store.write(state)
+    const before = readFileSync(store.file, 'utf8')
+    const hits = recallLocal(store.read(), '概率密度')
+    assert.ok(hits.length >= 1)
+    assert.ok(hits.some((h) => h.kind === 'mistake' || h.kind === 'mastery' || h.kind === 'plan' || h.kind === 'topic'))
+    const recall = createTutorTools(store).find((t) => t.name === 'tutorflow_recall')
+    const value = await recall.execute({ query: '概率密度' })
+    assert.equal(value.recall.sessions, null)
+    assert.match(recall.output.render({}, value)[0].text, /回忆检索/)
+    assert.equal(readFileSync(store.file, 'utf8'), before)
+    const none = await recall.execute({ query: '不存在的知识点xyz' })
+    assert.match(none.say, /不要假装记得/)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('回忆：DSH 0.4 会话搜索只搜当前工作区并排除当前会话', async () => {
+  let seen = null
+  const service = {
+    capabilities: () => ({ enabled: true, maxLimit: 10, indexedFields: ['prompt', 'response'] }),
+    search: async (query) => {
+      seen = query
+      return { items: [{ title: '上次的课', match: { field: 'response', snippet: '概率密度是单位长度上的概率', time: 1 } }], hasMore: false, complete: true }
+    },
+  }
+  const hits = await recallSessions(service, { query: '概率密度', cwd: '/work', sessionId: 's1', limit: 5 })
+  assert.equal(hits.length, 1)
+  assert.deepEqual(seen.scope, { kind: 'workspace', paths: ['/work'] })
+  assert.deepEqual(seen.excludeSessionIds, ['s1'])
+  assert.deepEqual(seen.fields, ['prompt', 'response'])
+  assert.equal(await recallSessions(undefined, { query: 'x', cwd: '/work' }), null)
+  assert.equal(await recallSessions(service, { query: 'x' }), null)
+})
+
+test('适配 DSH 0.4：版本范围放宽且客户端注册侧栏入口', () => {
+  const pkg = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8'))
+  assert.equal(pkg.version, '0.3.0')
+  assert.match(pkg.engines.dsh, /<0\.5\.0-0/)
+  for (const range of Object.values(pkg.peerDependencies)) assert.match(range, /<0\.5\.0-0/)
+  const client = readFileSync(path.join(root, 'client.browser.js'), 'utf8')
+  assert.match(client, /sidebar\.footer\.action/)
+  assert.match(client, /conversation\.session\.header\.actions/)
+  // 绘图区间先校验再采样；左右端保留原始输入，负号与空值可输入
+  assert.ok(client.indexOf("右端必须大于左端") < client.indexOf('var pts = []'))
+  assert.equal(client.includes('Number(v) || 0'), false)
+})

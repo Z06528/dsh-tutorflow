@@ -39,17 +39,18 @@ TutorFlow 把这几件事变成机械约束：
 - **本地图形**：函数、正态密度与分布函数、积分区域、坐标、知识结构、流程图、离散连续对照、柱状对比、多曲线、表格、结构树、时间线、代码执行追踪。全部本地 SVG。
 - **模型能力分档**：`small / standard / strong`。小模型档下插件承担对错判定与路线，指令里会直接写明「照这一条做即可」。
 - **无工具也能教**：系统提示段本身就是一套完整教学法，模型一次工具都不调也能按它教。
+- **跨会话回忆**（0.3.0）：`tutorflow_recall` 先查本地学习记录里的掌握度与错题；DSH 0.4 启用会话全文搜索时，还会搜当前工作区以前的会话，把上次讲过的话接上。找不到就明说找不到，不编造记忆。
 
 ## 环境
 
-- DSH `>=0.2.0 <0.3.0`（含 `0.2.2-rc.3` 这类预发布版本）
-- Node.js 22.19+。DSH 0.2.2 命令行本身要求 Node 24+
+- DSH `>=0.2.0 <0.5.0`（含 0.4.0-rc.1 这类预发布版本；0.4 的会话搜索与侧栏入口为可选增强，旧版自动降级）
+- Node.js 22.19+（插件本身）；DSH 0.4 宿主要求 Node `^24.22.3 || >=26.13.1`，以宿主要求为准
 - 不需要 OpenAI、Google 或任何额外付费 API
 - 不联网、不收集对话、不上传任何数据
 
 ## 安装
 
-已发布到 npm（latest 为 **0.2.1**）：
+已发布到 npm（0.3.0 起适配 DSH 0.4）：
 
 ```sh
 dsh plugin --profile web add dsh-tutorflow
@@ -101,6 +102,7 @@ dsh plugin --profile web remove dsh-tutorflow
 | `tutorflow_plot` | 14 种本地 SVG 图型 |
 | `tutorflow_mode` | 切换课堂姿态：系统学习 / 解题带练 / 查漏补缺 / 快速解释 / 自主探索 |
 | `tutorflow_progress` | 查看、导出、清除、复习，以及设置模型能力档 |
+| `tutorflow_recall` | 回忆以前学过的内容：本地记录 +（DSH 0.4）当前工作区会话全文搜索，只读 |
 
 工具参数向后兼容：0.1.0 的调用方式仍然可用（`judgement` 与 `verdict` 等价，「答错」对外仍写作 `wrong`）。
 
@@ -115,7 +117,7 @@ dsh plugin --profile web remove dsh-tutorflow
 
 ```sh
 cd dsh-tutorflow
-node --test test/tutorflow.test.mjs     # 36 项
+node --test test/tutorflow.test.mjs     # 39 项
 node scripts/simulate.mjs /tmp/trace.json   # 生成跨学科教学轨迹，供模型在环测试
 npm pack
 ```
@@ -126,6 +128,16 @@ npm pack
 跨学科测试报告与已知问题见 [docs/TEST-REPORT.md](docs/TEST-REPORT.md)。
 
 ## 更新日志
+
+### 0.3.0 — 适配 DSH 0.4，新增跨会话回忆
+
+- 版本范围从 `<0.3.0` 放宽到 `<0.5.0`，DSH 0.2–0.4 都能装；旧工具、旧调用方式、状态文件全部兼容，旧特性一个不丢。
+- 新工具 `tutorflow_recall`：查本地掌握度与错题；DSH 0.4 启用会话全文搜索（`ctx.sessionSearch`）时，
+  再搜当前工作区以前的会话（排除当前会话），把旧讲解接上。宿主没有搜索服务时静默降级为只查本地。
+- 客户端在 DSH 0.4 新增侧栏底部「教学」入口（`sidebar.footer.action`），没打开会话也能进面板；旧版无此插槽时行为不变。
+- 修复绘图面板：区间合法性先校验再采样；左右端输入保留原始文本，负号和空值可以正常输入。
+- 测试 36 → 39 项，新增回忆（本地/会话搜索边界/只读）与 0.4 适配断言。
+
 
 ### 0.2.1 — 与 npm 上的版本号对齐
 
