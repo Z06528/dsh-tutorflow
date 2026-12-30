@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { renderChart } from '../lib/charts.js'
 import { LAPLACE_EXAM } from '../lib/curriculum.js'
 import { dispatch, emptyState, formatCoach } from '../lib/engine.js'
-import { dueForReview, normalizeConcept, summarize } from '../lib/mastery.js'
+import { applyEvidence, computeStatus, dueForReview, normalizeConcept, summarize } from '../lib/mastery.js'
 import { normalizeQuestion } from '../lib/plan.js'
 import { classify } from '../lib/taxonomy.js'
 import { createStore, normalize } from '../lib/store.js'
@@ -772,7 +772,7 @@ test('回忆：DSH 0.4 会话搜索只搜当前工作区并排除当前会话', 
 
 test('适配 DSH 0.4：版本范围放宽且客户端注册侧栏入口', () => {
   const pkg = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8'))
-  assert.equal(pkg.version, '0.3.1')
+  assert.equal(pkg.version, '0.4.0')
   assert.match(pkg.engines.dsh, /<0\.5\.0-0/)
   for (const range of Object.values(pkg.peerDependencies)) assert.match(range, /<0\.5\.0-0/)
   const client = readFileSync(path.join(root, 'client.browser.js'), 'utf8')
@@ -795,4 +795,42 @@ test('主动配图：全部知识类型都有建议图型，措辞默认画', ()
   const coach = formatCoach({ modeLabel:'x', mode:'teach', phase:'teach', knowledgeType:'concept', say:'讲', forbid:[], chartSuggestion:'concept_map' })
   assert.match(coach, /默认配一张图/)
   assert.match(coach, /what-if/)
+})
+
+test('独立完成才算掌握：靠提示答对打折且不能堆出已掌握', () => {
+  const day = 86400000
+  let assisted = null
+  for (let i = 0; i < 6; i += 1) {
+    assisted = applyEvidence(assisted, { label: '导数', verdict: 'correct', hintLevel: 'formula', at: Date.now() + i * day })
+  }
+  assert.equal(assisted.assisted, 6)
+  assert.equal(assisted.independent, 0)
+  assert.notEqual(assisted.status, 'mastered')
+  assert.notEqual(assisted.status, 'solid')
+
+  const solo = applyEvidence(null, { label: '导数', verdict: 'correct', at: Date.now() })
+  const helped = applyEvidence(null, { label: '导数', verdict: 'correct', hintLevel: 'formula', at: Date.now() })
+  assert.ok(helped.score < solo.score)
+  assert.ok(helped.intervalDays <= solo.intervalDays)
+  assert.equal(solo.independent, 1)
+
+  // 旧记录没有 independent 字段：按 correct 估算，不打回去
+  assert.equal(computeStatus({ evidence: 4, score: 90, days: ['a', 'b'], reviews: 1, correct: 4 }), 'mastered')
+})
+
+test('靠提示答对后还要无提示确认：证据打折、提示被消费', () => {
+  let { state } = dispatch(emptyState(), { type: 'start', topic: '概率密度函数', note: '我不理解概率密度函数' })
+  ;({ state } = dispatch(state, { type: 'hint', level: 'formula' }))
+  let result
+  ;({ state, result } = dispatch(state, { type: 'answer', text: '密度是单位长度上的概率', verdict: 'correct' }))
+  assert.equal(result.advance, false)
+  const row = Object.values(state.mastery)[0]
+  assert.equal(row.assisted, 1)
+  assert.equal(row.independent, 0)
+  assert.equal(state.focus.hintLevel, null)
+  assert.equal(state.exercises.at(-1).hintLevel, 'formula')
+  ;({ state, result } = dispatch(state, { type: 'answer', text: '换个区间也是面积算概率', verdict: 'correct' }))
+  const row2 = Object.values(state.mastery)[0]
+  assert.equal(row2.independent, 1)
+  assert.equal(state.exercises.at(-1).hintLevel, null)
 })
