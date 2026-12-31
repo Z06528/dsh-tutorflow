@@ -49,6 +49,18 @@
       },
       "versions": [
         {
+          "version": "0.5.0",
+          "publishTimestamp": 1798712208,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/Z06528/dsh-tutorflow",
+            "commit": "8f788797c89d34b23a140ed50b69bd74dbedea65"
+          },
+          "engines": {
+            "dsh": ">=0.2.0-0 <0.5.0-0"
+          }
+        },
+        {
           "version": "0.4.0",
           "publishTimestamp": 1798622193,
           "source": {
