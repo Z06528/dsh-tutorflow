@@ -509,7 +509,7 @@ test('插件可装载也可卸下，不改全局对象', () => {
     apply(ctx, { dataDir: dir })
     assert.equal(name, 'tutorflow')
     assert.deepEqual(registered.map((t) => t.name).sort(), [
-      'tutorflow_answer', 'tutorflow_hint', 'tutorflow_mode', 'tutorflow_plan', 'tutorflow_plot', 'tutorflow_progress', 'tutorflow_recall', 'tutorflow_start',
+      'tutorflow_answer', 'tutorflow_hint', 'tutorflow_ingest', 'tutorflow_mode', 'tutorflow_plan', 'tutorflow_plot', 'tutorflow_progress', 'tutorflow_recall', 'tutorflow_start',
     ])
     assert.equal(sections.length, 1)
     assert.equal(sections[0].interpolate, false)
@@ -546,7 +546,7 @@ test('所有工具的参数与输出 schema 都在 DSH 支持的子集内', () =
   }
   try {
     apply(ctx, { dataDir: dir })
-    assert.equal(tools.length, 8)
+    assert.equal(tools.length, 9)
     for (const tool of tools) {
       assertSupportedSchema(tool.parameters, `${tool.name}.parameters`)
       assertSupportedSchema(tool.output.schema, `${tool.name}.output`)
@@ -772,7 +772,7 @@ test('回忆：DSH 0.4 会话搜索只搜当前工作区并排除当前会话', 
 
 test('适配 DSH 0.4：版本范围放宽且客户端注册侧栏入口', () => {
   const pkg = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8'))
-  assert.equal(pkg.version, '0.4.0')
+  assert.equal(pkg.version, '0.5.0')
   assert.match(pkg.engines.dsh, /<0\.5\.0-0/)
   for (const range of Object.values(pkg.peerDependencies)) assert.match(range, /<0\.5\.0-0/)
   const client = readFileSync(path.join(root, 'client.browser.js'), 'utf8')
@@ -833,4 +833,76 @@ test('靠提示答对后还要无提示确认：证据打折、提示被消费',
   const row2 = Object.values(state.mastery)[0]
   assert.equal(row2.independent, 1)
   assert.equal(state.exercises.at(-1).hintLevel, null)
+})
+
+test('资料摄入：划重点与老师交代排最前，每步带出处，多的排队', () => {
+  const concepts = [
+    { concept: '附录里的冷门公式', priority: 'later', source: '课件附录' },
+    { concept: '链式法则', priority: 'should', source: '课件第3章', check: '复合函数求导先对哪一层求？' },
+    { concept: '链式法则', source: '划重点 p.42', examHint: true },
+    { concept: '洛必达法则', source: '最后一节课老师交代', examHint: true, check: '用洛必达之前先要确认什么？' },
+    ...Array.from({ length: 7 }, (_, i) => ({ concept: `概念${i + 1}`, source: '题目集' })),
+  ]
+  const { state, result } = dispatch(emptyState(), {
+    type: 'ingest',
+    topic: '高数期末复习',
+    subject: '数学',
+    purpose: 'exam',
+    sources: [
+      { kind: 'slides', title: '第3章课件' },
+      { kind: 'notes', title: '划重点', emphasis: '链式法则划了三遍' },
+      { kind: 'transcript', title: '最后一节课录音', emphasis: '老师说洛必达必考' },
+      { kind: 'page_image', title: '拍的书页' },
+    ],
+    concepts,
+  })
+  // 必考在前；同概念合并出处并升级为 must；一批最多八步，其余排队
+  assert.equal(state.plan.source, 'materials')
+  assert.equal(state.plan.steps.length, 8)
+  assert.equal(state.plan.steps[0].concept, '链式法则')
+  assert.equal(state.plan.steps[0].priority, 'must')
+  assert.match(state.plan.steps[0].source, /课件第3章/)
+  assert.match(state.plan.steps[0].source, /划重点 p\.42/)
+  assert.equal(state.plan.steps[1].concept, '洛必达法则')
+  assert.equal(result.materials.total, 10)
+  assert.equal(result.materials.queued.length, 2)
+  assert.match(result.say, /不要提前讲/)
+  assert.match(result.say, /出处/)
+  assert.equal(questions(result.ask), 1)
+  const coach = formatCoach(result)
+  assert.match(coach, /这一步出处/)
+  assert.match(coach, /资料包排队中/)
+  // continue 继续排队的下一批，不用重新盘点
+  const next = dispatch(state, { type: 'ingest', continue: true })
+  assert.equal(next.state.plan.steps.length, 2)
+  assert.equal(next.result.materials.queued.length, 0)
+  assert.match(next.result.say, /下一组/)
+})
+
+test('资料摄入：识别不确定的先核对，空清单不硬讲', () => {
+  const { result } = dispatch(emptyState(), {
+    type: 'ingest',
+    topic: '马原复习',
+    purpose: 'exam',
+    sources: [{ kind: 'page_image', title: '拍的书页 p.88' }],
+    concepts: [{ concept: '剩余价值率', source: '拍的书页 p.88', uncertain: true, examHint: true }],
+  })
+  assert.match(result.say, /待核对/)
+  assert.match(result.say, /不要编/)
+  assert.match(result.ask, /核对/)
+  assert.equal(questions(result.ask), 1)
+
+  const empty = dispatch(emptyState(), { type: 'ingest', concepts: [] })
+  assert.equal(empty.result.moveKind, 'ingest-error')
+  assert.match(empty.result.say, /盘点/)
+  assert.equal(empty.state.plan, null)
+
+  const prompt = readFileSync(path.join(root, 'lib/prompt.js'), 'utf8')
+  assert.match(prompt, /tutorflow_ingest/)
+  assert.match(prompt, /不要编造看不清的内容/)
+  const skill = readFileSync(path.join(root, 'skills/tutorflow/SKILL.md'), 'utf8')
+  assert.match(skill, /tutorflow_ingest/)
+  const tools = createTutorTools(createStore(mkdtempSync(path.join(tmpdir(), 'tutorflow-'))))
+  assert.ok(tools.some((t) => t.name === 'tutorflow_ingest'))
+  assert.equal(tools.length, 9)
 })

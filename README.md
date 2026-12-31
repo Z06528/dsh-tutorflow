@@ -39,6 +39,7 @@ TutorFlow 把这几件事变成机械约束：
 - **本地图形**：函数、正态密度与分布函数、积分区域、坐标、知识结构、流程图、离散连续对照、柱状对比、多曲线、表格、结构树、时间线、代码执行追踪。全部本地 SVG。
 - **模型能力分档**：`small / standard / strong`。小模型档下插件承担对错判定与路线，指令里会直接写明「照这一条做即可」。
 - **无工具也能教**：系统提示段本身就是一套完整教学法，模型一次工具都不调也能按它教。
+- **资料摄入**（0.5.0）：把一堆资料丢给它——PPT、题目、书上划的重点、最后一节课录音转写、拍下的书页——先盘点再开讲：划重点和老师交代的考试内容排最前，题目留作检查题，拍的书页识别不准的先跟你核对、不编造看不清的内容；每步标出处，概念多就分批排队，一批批讲。
 - **跨会话回忆**（0.3.0）：`tutorflow_recall` 先查本地学习记录里的掌握度与错题；DSH 0.4 启用会话全文搜索时，还会搜当前工作区以前的会话，把上次讲过的话接上。找不到就明说找不到，不编造记忆。
 
 ## 环境
@@ -97,6 +98,7 @@ dsh plugin --profile web remove dsh-tutorflow
 | --- | --- |
 | `tutorflow_start` | 判断这是要答案还是要上课、属于哪类知识，给出这条路线的第一个动作 |
 | `tutorflow_plan` | 提交你自己拟的教学路线（3–8 步），覆盖通用骨架 |
+| `tutorflow_ingest` | 资料摄入：盘点一堆资料后提交概念清单（出处+优先级），分批排路线 |
 | `tutorflow_answer` | 分析学生回答，给出下一个教学动作 |
 | `tutorflow_hint` | `light` / `idea` / `formula` / `solution` 四级提示 |
 | `tutorflow_plot` | 14 种本地 SVG 图型 |
@@ -117,7 +119,7 @@ dsh plugin --profile web remove dsh-tutorflow
 
 ```sh
 cd dsh-tutorflow
-node --test test/tutorflow.test.mjs     # 39 项
+node --test test/tutorflow.test.mjs     # 44 项
 node scripts/simulate.mjs /tmp/trace.json   # 生成跨学科教学轨迹，供模型在环测试
 npm pack
 ```
@@ -128,6 +130,15 @@ npm pack
 跨学科测试报告与已知问题见 [docs/TEST-REPORT.md](docs/TEST-REPORT.md)。
 
 ## 更新日志
+
+### 0.5.0 — 资料摄入：丢一堆资料，它先盘点再一点点教
+
+- 新工具 `tutorflow_ingest`：学生给 PPT、题目、划重点、录音转写、拍的书页时，模型先盘点成概念清单再提交，
+  引擎按优先级排路线——划重点与老师交代的考试内容（`must` / `examHint`）排最前，题目优先当检查题。
+- 每步带 `source` 出处，讲的时候点明出处、不念原文；同一概念多份资料出现自动合并出处、取最高优先级。
+- 拍的书页/转写识别不确定的标 `uncertain`：讲到那一步先跟学生核对原文，绝不编造看不清的内容。
+- 概念超过八个分批排队，当前路线走完传 `continue` 继续下一批，不用重新盘点；排队情况写进系统提示段。
+- 协议与 SKILL 新增资料盘点分工。测试 42 → 44 项。
 
 ### 0.4.0 — 独立完成才算掌握
 

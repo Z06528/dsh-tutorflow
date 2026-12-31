@@ -1,7 +1,7 @@
 /**
  * TutorFlow 宿主插件（DeepSeek Harness 0.2.x–0.4.x）。
  *
- * 注册八个教学工具、一段系统提示、一个运行时技能。
+ * 注册九个教学工具、一段系统提示、一个运行时技能。
  * 它自己不调用任何模型——讲解内容由宿主当前配置的模型生成，
  * 这个插件负责把「像一位好老师那样教」所需要的形状、状态和记忆管起来。
  */
@@ -67,7 +67,7 @@ const STEP_ITEM = {
 }
 
 /**
- * 构造八个工具。
+ * 构造九个工具。
  * @param {object} store createStore 返回的存储对象。
  * @param {object} [host] 宿主可选能力：sessionSearch 为 DSH 0.4 的会话全文搜索服务
  *   （或返回它的函数），没有时 tutorflow_recall 只查本地学习记录。
@@ -114,6 +114,57 @@ export function createTutorTools(store, host = {}) {
       },
       required: ['steps'],
       run: (args) => commit({ type: 'plan', ...args }),
+    }),
+    tool({
+      name: 'tutorflow_ingest',
+      description:
+        '资料摄入：学生丢来一堆资料（PPT/课件、题目、书上划的重点、课堂录音转写、拍下的书页图片、笔记）想让你带着学时，先把资料读完盘点，'
+        + '再调用本工具提交概念清单。盘点分工：课件定顺序；划重点、以及录音里老师交代的考试内容标 priority=must（或 examHint=true）排最前；'
+        + '题目优先写成对应概念的 check 检查题，不要先给答案；拍的书页先识别、回原页核对，看不清或拿不准的标 uncertain=true，绝不要编造看不清的内容。'
+        + '每步写清 source 出处。引擎按优先级分批排路线（每批最多八步，其余排队），返回第一步；一批讲完后传 continue=true 继续下一批，不用重新提交清单。',
+      properties: {
+        topic: { type: 'string', description: '这批资料的主题，例如「概率论期末复习」。' },
+        subject: { type: 'string', description: '学科。' },
+        chapter: { type: 'string', description: '章节，可不填。' },
+        purpose: { type: 'string', enum: ['exam', 'learn', 'review'], description: 'exam 按考试优先级排，learn 系统学，review 复习。不填按 learn。' },
+        knowledgeType: { type: 'string', enum: KNOWLEDGE_ENUM, description: '知识类型。不填沿用当前判断。' },
+        continue: { type: 'boolean', description: '继续上一批资料排队的概念时传 true，不用再提交 concepts。' },
+        sources: {
+          type: 'array',
+          description: '资料来源清单。',
+          items: {
+            type: 'object',
+            additionalProperties: false,
+            properties: {
+              kind: { type: 'string', enum: ['slides', 'problems', 'notes', 'transcript', 'page_image', 'text', 'other'], description: 'slides 课件/PPT，problems 题目，notes 笔记/划重点，transcript 录音转写，page_image 拍的书页，text 文本资料。' },
+              title: { type: 'string', description: '这份资料的名字或范围，例如「第3章课件」「最后一节课录音」。' },
+              emphasis: { type: 'string', description: '这份资料里被强调的内容，例如老师交代的考试范围、划的重点。' },
+            },
+            required: ['kind'],
+          },
+        },
+        concepts: {
+          type: 'array',
+          description: '盘点出的概念清单。同一概念在多份资料出现时可以重复提交，引擎会合并出处并取最高优先级。',
+          items: {
+            type: 'object',
+            additionalProperties: false,
+            properties: {
+              concept: { type: 'string', description: '概念名，用学生听得懂的名字。' },
+              goal: { type: 'string', description: '这一步要达成什么，一句话。' },
+              check: { type: 'string', description: '检查题，只写一个问句。有原题优先用原题改写，不要带答案。' },
+              source: { type: 'string', description: '出处，例如「划重点 p.42」「最后一节课老师交代」「课件第3章」。' },
+              priority: { type: 'string', enum: ['must', 'should', 'later'], description: 'must 必考/重点，should 应会，later 了解即可。' },
+              examHint: { type: 'boolean', description: '老师明确交代会考时传 true，等同 must。' },
+              uncertain: { type: 'boolean', description: '拍的书页/转写识别不确定时传 true，引擎会先让学生核对再讲。' },
+              difficulty: { type: 'integer', description: '1 到 5。' },
+            },
+            required: ['concept'],
+          },
+        },
+      },
+      required: [],
+      run: (args) => commit({ type: 'ingest', ...args }),
     }),
     tool({
       name: 'tutorflow_answer',

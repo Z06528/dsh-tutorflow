@@ -47,7 +47,7 @@ dsh plugin --profile web add ./dsh-tutorflow
 dsh plugin --profile web remove dsh-tutorflow
 ```
 
-重启 profile。标题栏与侧栏的「教学」按钮、八个 `tutorflow_*` 工具和系统提示段会一起消失。
+重启 profile。标题栏与侧栏的「教学」按钮、九个 `tutorflow_*` 工具和系统提示段会一起消失。
 原有的文件、终端、模型配置不会被这个插件改写，卸载后应保持原样。
 
 学习记录默认留在：
