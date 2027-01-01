@@ -177,10 +177,11 @@ export function createTutorTools(store, host = {}) {
         judgement: { type: 'string', enum: VERDICT_ENUM, description: 'verdict 的旧名字，二者等价。' },
         errorType: { type: 'string', enum: ERROR_ENUM, description: '错在哪一类：概念、步骤、计算、审题、记忆、表达。' },
         evidence: { type: 'string', description: '一句话说清缺了什么，会写进记忆。' },
-        confidence: { type: 'number', description: '0 到 1，你对这次判定的把握。' },
+        confidence: { type: 'number', description: '0 到 1，你对这次判定的把握（模型的把握，不是学生的）。' },
+        studentConfidence: { type: 'string', enum: ['guess', 'hesitant', 'confident'], description: '学生自报确定度：guess 猜的 / hesitant 没把握 / confident 确定。关键检查题顺带问一句即可，不要每题审问；学生没说就不要填、更不要替他猜。自报只作参考，引擎会与对错、提示深度对照记账并长期算校准度。' },
       },
       required: ['text'],
-      run: (args) => commit({ type: 'answer', text: args.text, verdict: args.verdict, judgement: args.judgement, errorType: args.errorType, evidence: args.evidence, confidence: args.confidence }),
+      run: (args) => commit({ type: 'answer', text: args.text, verdict: args.verdict, judgement: args.judgement, errorType: args.errorType, evidence: args.evidence, confidence: args.confidence, studentConfidence: args.studentConfidence }),
     }),
     tool({
       name: 'tutorflow_hint',

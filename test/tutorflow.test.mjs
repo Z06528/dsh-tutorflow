@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { renderChart } from '../lib/charts.js'
 import { LAPLACE_EXAM } from '../lib/curriculum.js'
 import { dispatch, emptyState, formatCoach } from '../lib/engine.js'
-import { applyEvidence, computeStatus, dueForReview, normalizeConcept, summarize } from '../lib/mastery.js'
+import { applyEvidence, calibrationOf, classifyEvidence, computeStatus, dueForReview, normalizeConcept, normalizeSelfConfidence, summarize } from '../lib/mastery.js'
 import { normalizeQuestion } from '../lib/plan.js'
 import { classify } from '../lib/taxonomy.js'
 import { createStore, normalize } from '../lib/store.js'
@@ -772,7 +772,7 @@ test('回忆：DSH 0.4 会话搜索只搜当前工作区并排除当前会话', 
 
 test('适配 DSH 0.4：版本范围放宽且客户端注册侧栏入口', () => {
   const pkg = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8'))
-  assert.equal(pkg.version, '0.5.0')
+  assert.equal(pkg.version, '0.6.0')
   assert.match(pkg.engines.dsh, /<0\.5\.0-0/)
   for (const range of Object.values(pkg.peerDependencies)) assert.match(range, /<0\.5\.0-0/)
   const client = readFileSync(path.join(root, 'client.browser.js'), 'utf8')
@@ -905,4 +905,86 @@ test('资料摄入：识别不确定的先核对，空清单不硬讲', () => {
   const tools = createTutorTools(createStore(mkdtempSync(path.join(tmpdir(), 'tutorflow-'))))
   assert.ok(tools.some((t) => t.name === 'tutorflow_ingest'))
   assert.equal(tools.length, 9)
+})
+
+test('确定度三维：猜对不算独立证据，自信答错标误解风险', () => {
+  assert.equal(normalizeSelfConfidence('猜的'), 'guess')
+  assert.equal(normalizeSelfConfidence(0.9), 'confident')
+  assert.equal(normalizeSelfConfidence('没说'), null)
+  assert.equal(classifyEvidence({ verdict: 'correct', selfConfidence: 'guess' }).countsIndependent, false)
+  assert.equal(classifyEvidence({ verdict: 'incorrect', selfConfidence: 'confident' }).kind, 'confident_wrong')
+
+  const guessed = applyEvidence(null, { label: '导数', verdict: 'correct', selfConfidence: 'guess', at: Date.now() })
+  assert.equal(guessed.independent, 0)
+  assert.equal(guessed.guessedCorrect, 1)
+  const solo = applyEvidence(null, { label: '导数', verdict: 'correct', selfConfidence: 'confident', at: Date.now() })
+  assert.equal(solo.independent, 1)
+  assert.ok(guessed.score < solo.score)
+  assert.ok(guessed.intervalDays <= solo.intervalDays)
+
+  // 猜对堆不出「稳了」：独立证据为 0
+  let row = null
+  for (let i = 0; i < 6; i += 1) row = applyEvidence(row, { label: '极限', verdict: 'correct', selfConfidence: 'guess', at: Date.now() + i * 86400000 })
+  assert.equal(row.independent, 0)
+  assert.notEqual(row.status, 'solid')
+  assert.notEqual(row.status, 'mastered')
+
+  const wrong = applyEvidence(null, { label: '极限', verdict: 'incorrect', selfConfidence: 'confident', errorType: 'concept', at: Date.now() })
+  assert.equal(wrong.confidentWrong, 1)
+  assert.equal(wrong.misconceptionRisk, true)
+  const fixed = applyEvidence(wrong, { label: '极限', verdict: 'correct', selfConfidence: 'hesitant', at: Date.now() + 86400000 })
+  assert.equal(fixed.misconceptionRisk, false)
+  assert.equal(fixed.hesitantCorrect, 1)
+
+  // 没自报行为不变：旧调用照常记独立答对
+  const plain = applyEvidence(null, { label: '导数', verdict: 'correct', at: Date.now() })
+  assert.equal(plain.independent, 1)
+  assert.equal(plain.selfReports, 0)
+})
+
+test('校准度：自报与实际对照，样本少不下结论，误解风险复习优先', () => {
+  let row = null
+  row = applyEvidence(row, { label: '积分', verdict: 'incorrect', selfConfidence: 'confident', at: Date.now() })
+  assert.equal(calibrationOf(row), null)
+  row = applyEvidence(row, { label: '积分', verdict: 'incorrect', selfConfidence: 'confident', at: Date.now() + 86400000 })
+  const cal = calibrationOf(row)
+  assert.equal(cal.tendency, 'overconfident')
+  assert.ok(cal.score < 0.5)
+
+  const now = Date.now()
+  const risky = applyEvidence(null, { label: '甲概念', verdict: 'incorrect', selfConfidence: 'confident', at: now - 2 * 86400000 })
+  const plainWrong = applyEvidence(null, { label: '乙概念', verdict: 'incorrect', at: now - 2 * 86400000 })
+  const due = dueForReview({ a: risky, b: plainWrong }, now, 2)
+  assert.equal(due[0].label, '甲概念')
+  assert.equal(summarize({ a: risky }).weak[0].misconceptionRisk, true)
+})
+
+test('引擎三维分支：猜对不推进、自信答错先问依据，工具带 studentConfidence', () => {
+  let { state } = dispatch(emptyState(), { type: 'start', topic: '概率密度函数', note: '我不理解概率密度函数' })
+  let result
+  ;({ state, result } = dispatch(state, { type: 'answer', text: '密度是单位长度上的概率', verdict: 'correct', studentConfidence: 'guess' }))
+  assert.equal(result.advance, false)
+  assert.match(result.say, /猜对/)
+  assert.match(result.say, /变式|换一个条件/)
+  const row = Object.values(state.mastery)[0]
+  assert.equal(row.guessedCorrect, 1)
+  assert.equal(row.independent, 0)
+  assert.equal(state.exercises.at(-1).evidenceKind, 'guessed_correct')
+
+  let s2 = dispatch(emptyState(), { type: 'start', topic: '概率密度函数', note: '我不理解概率密度函数' }).state
+  ;({ state: s2, result } = dispatch(s2, { type: 'answer', text: '密度就是某一点的概率，我确定', verdict: 'incorrect', errorType: 'concept', studentConfidence: 'confident' }))
+  assert.equal(result.advance, false)
+  assert.match(result.say, /自信答错/)
+  assert.match(result.say, /依据/)
+  assert.equal(Object.values(s2.mastery)[0].misconceptionRisk, true)
+
+  const prompt = readFileSync(path.join(root, 'lib/prompt.js'), 'utf8')
+  assert.match(prompt, /确定度/)
+  assert.match(prompt, /重点先行/)
+  const skill = readFileSync(path.join(root, 'skills/tutorflow/SKILL.md'), 'utf8')
+  assert.match(skill, /studentConfidence/)
+  assert.match(skill, /可读性/)
+  const tools = createTutorTools(createStore(mkdtempSync(path.join(tmpdir(), 'tutorflow-'))))
+  const answer = tools.find((t) => t.name === 'tutorflow_answer')
+  assert.ok(JSON.stringify(answer).includes('studentConfidence'))
 })
