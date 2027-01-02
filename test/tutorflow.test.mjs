@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { spawn } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
@@ -13,7 +14,7 @@ import { classify } from '../lib/taxonomy.js'
 import { createStore, normalize } from '../lib/store.js'
 import { apply, createTutorTools, name } from '../index.js'
 import { recallLocal, recallSessions } from '../lib/recall.js'
-import { chartWorth, selectMove } from '../lib/moves.js'
+import { chartWorth, normalizeErrorType, selectMove } from '../lib/moves.js'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const forbidden = /openai\.com|googleapis\.com|jsdelivr\.net|unpkg\.com|fonts\.gstatic|cdnjs\.cloudflare/
@@ -772,7 +773,7 @@ test('回忆：DSH 0.4 会话搜索只搜当前工作区并排除当前会话', 
 
 test('适配 DSH 0.4：版本范围放宽且客户端注册侧栏入口', () => {
   const pkg = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8'))
-  assert.equal(pkg.version, '0.7.1')
+  assert.equal(pkg.version, '0.7.2')
   assert.match(pkg.engines.dsh, /<0\.5\.0-0/)
   for (const range of Object.values(pkg.peerDependencies)) assert.match(range, /<0\.5\.0-0/)
   const client = readFileSync(path.join(root, 'client.browser.js'), 'utf8')
@@ -1166,4 +1167,171 @@ test('M3+M9+M10 输入防御：坏状态不抛错不 NaN，非法 verdict 不推
   let capped = null
   for (let i = 0; i < 45; i += 1) capped = applyEvidence(capped, { label: '甲', verdict: 'correct', at: Date.now() + i * 86400000 })
   assert.ok(capped.evidence <= 40, 'MAX_EVIDENCE 生效')
+})
+
+/* ------------------------------------------------------------------ *
+ * 边界修复（0.7.2）：证据不误记、状态不乱变、并发不丢数据
+ * ------------------------------------------------------------------ */
+
+test('无可靠 verdict 不记账：启发式改 unclear 且不消费 callId，课程包判定保留', () => {
+  let { state, result } = dispatch(emptyState(), {
+    type: 'plan', topic: '机会成本',
+    steps: [{ concept: '机会成本定义', goal: '放弃的最高价值', check: '机会成本是什么？', difficulty: 1 }],
+  })
+  ;({ state, result } = dispatch(state, { type: 'answer', text: '机会成本就是放弃的东西的价值吧', callId: 'nv1' }))
+  assert.equal(result.judgement, 'unclear', '无判定不能默认 partial')
+  assert.equal(Object.values(state.mastery).reduce((n, r) => n + r.evidence, 0), 0, '不污染 mastery')
+  assert.equal(state.processedAnswers.length, 0, 'unclear 不消费 callId')
+  // 模型补上可靠判定后，同一 callId 可以重记
+  ;({ state, result } = dispatch(state, { type: 'answer', text: '机会成本是放弃的最高价值选项', verdict: 'correct', callId: 'nv1' }))
+  assert.notEqual(result.duplicate, true)
+  assert.equal(Object.values(state.mastery)[0].correct, 1)
+  // 课程包 signals 的可靠判定不受影响
+  let pack = dispatch(emptyState(), { type: 'start', topic: '概率密度函数', subject: '概率论' }).state
+  pack = dispatch(pack, { type: 'answer', text: '每个点概率更大' }).state
+  const again = dispatch(pack, { type: 'answer', text: '单点概率是0，概率落在区间上' })
+  assert.equal(again.result.judgement, 'correct')
+})
+
+test('课程结束后误调用 answer 不重开课、不改变教学状态', () => {
+  let { state } = dispatch(emptyState(), {
+    type: 'plan', topic: '机会成本',
+    steps: [{ concept: '机会成本定义', goal: '放弃的最高价值', check: '机会成本是什么？', difficulty: 1 }],
+  })
+  state = { ...state, phase: 'mastered', awaiting: null, plan: { ...state.plan, cursor: state.plan.steps.length } }
+  const before = JSON.stringify({ plan: state.plan, mastery: state.mastery, phase: state.phase, awaiting: state.awaiting, topic: state.topic })
+  const out = dispatch(state, { type: 'answer', text: '机会成本是放弃的最高价值', verdict: 'correct', callId: 'late1' })
+  assert.equal(out.result.phase, 'mastered')
+  assert.equal(out.result.courseEnded, true)
+  assert.equal(JSON.stringify({ plan: out.state.plan, mastery: out.state.mastery, phase: out.state.phase, awaiting: out.state.awaiting, topic: out.state.topic }), before)
+  assert.equal(out.state.processedAnswers.length, 0)
+  const idle = dispatch(emptyState(), { type: 'answer', text: '随便答一句', verdict: 'correct' })
+  assert.equal(idle.result.phase, 'idle')
+  assert.equal(idle.state.plan, null)
+  assert.deepEqual(idle.state.mastery, {})
+})
+
+test('路线变化/姿态切换/重讲后旧 prediction 作废，不再当预测记账', () => {
+  const planAction = (difficulty) => ({
+    type: 'plan', topic: '机会成本',
+    steps: [{ concept: '机会成本定义', goal: '放弃的最高价值', check: '机会成本是什么？', difficulty }],
+  })
+  // 路线变化：同 stepId 换成难度 1 的新路线，旧预测不能生效
+  let { state, result } = dispatch(emptyState(), planAction(2))
+  assert.equal(result.awaitingPrediction, true)
+  ;({ state, result } = dispatch(state, planAction(1)))
+  assert.equal(result.awaitingPrediction, false)
+  ;({ state, result } = dispatch(state, { type: 'answer', text: '机会成本是放弃的最高价值', verdict: 'correct' }))
+  assert.notEqual(result.moveKind, 'predict-contrast')
+  assert.equal(Object.values(state.mastery)[0].predictions || 0, 0)
+  assert.equal(Object.values(state.mastery)[0].correct, 1)
+  // 姿态切换作废
+  ;({ state, result } = dispatch(emptyState(), planAction(2)))
+  ;({ state } = dispatch(state, { type: 'mode', mode: 'brief' }))
+  ;({ state, result } = dispatch(state, { type: 'answer', text: '机会成本是放弃的最高价值', verdict: 'correct' }))
+  assert.notEqual(result.moveKind, 'predict-contrast')
+  // 重讲（已讲过）作废
+  ;({ state, result } = dispatch(emptyState(), planAction(2)))
+  ;({ state } = dispatch(state, { type: 'answer', text: '听不懂，换个说法' }))
+  ;({ state, result } = dispatch(state, { type: 'answer', text: '机会成本是放弃的最高价值', verdict: 'correct' }))
+  assert.notEqual(result.moveKind, 'predict-contrast')
+  assert.equal(Object.values(state.mastery)[0].predictions || 0, 0)
+})
+
+test('callId 与撤销一致：撤销释放 callId，同/新 callId 重答都走通，重复撤销不误伤', () => {
+  let { state, result } = dispatch(emptyState(), {
+    type: 'plan', topic: '机会成本',
+    steps: [{ concept: '机会成本定义', goal: '放弃的最高价值', check: '机会成本是什么？', difficulty: 1 }],
+  })
+  ;({ state } = dispatch(state, { type: 'answer', text: '就是花掉的钱', verdict: 'incorrect', errorType: 'concept', callId: 'x1' }))
+  assert.equal(Object.values(state.mastery)[0].wrong, 1)
+  ;({ state, result } = dispatch(state, { type: 'answer', text: '', correctsPrevious: true }))
+  assert.equal(result.corrected, true)
+  assert.equal(state.processedAnswers.length, 0, '撤销同步释放 callId')
+  // 同 callId 按更正判定重答
+  ;({ state, result } = dispatch(state, { type: 'answer', text: '机会成本是放弃的最高价值', verdict: 'correct', callId: 'x1' }))
+  assert.notEqual(result.duplicate, true)
+  assert.equal(Object.values(state.mastery)[0].correct, 1)
+  // 再撤销、重复撤销不误伤，随后新 callId 也能记
+  ;({ state } = dispatch(state, { type: 'answer', text: '', correctsPrevious: true }))
+  ;({ state, result } = dispatch(state, { type: 'answer', text: '', correctsPrevious: true }))
+  assert.notEqual(result.corrected, true)
+  assert.equal(state.processedAnswers.length, 0)
+  ;({ state, result } = dispatch(state, { type: 'answer', text: '机会成本是放弃的最高价值', verdict: 'correct', callId: 'x2' }))
+  assert.equal(Object.values(state.mastery)[0].correct, 1)
+  // 预测证据同样可撤销并释放 callId
+  let p = dispatch(emptyState(), {
+    type: 'plan', topic: '机会成本',
+    steps: [{ concept: '机会成本定义', goal: '放弃的最高价值', check: '机会成本是什么？', difficulty: 2 }],
+  })
+  p = dispatch(p.state, { type: 'answer', text: '我猜是花掉的钱', verdict: 'incorrect', callId: 'p1' })
+  assert.equal(Object.values(p.state.mastery)[0].predictions, 1)
+  p = dispatch(p.state, { type: 'answer', text: '', correctsPrevious: true })
+  assert.equal(p.result.corrected, true)
+  p = dispatch(p.state, { type: 'answer', text: '我猜是花掉的钱', verdict: 'incorrect', callId: 'p1' })
+  assert.notEqual(p.result.duplicate, true)
+  assert.equal(Object.values(p.state.mastery)[0].predictions, 1, '撤销后重记只算一次')
+})
+
+test('文件锁所有权：释放不删别人的新锁，陈旧锁带 token 可回收', () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'tutorflow-lockown-'))
+  try {
+    const store = createStore(dir)
+    store.write({ ...emptyState(), topic: '初始' })
+    const lockFile = path.join(dir, 'state.lock')
+    store.withLock(() => {
+      // 模拟锁已被回收并被别的进程重新持有
+      writeFileSync(lockFile, JSON.stringify({ pid: 424242, token: 'other-token', at: Date.now() }))
+    })
+    assert.ok(existsSync(lockFile), '释放时不能删掉别人的新锁')
+    assert.equal(JSON.parse(readFileSync(lockFile, 'utf8')).token, 'other-token')
+    // 陈旧锁（死进程 + token）可回收
+    writeFileSync(lockFile, JSON.stringify({ pid: 999999, token: 'stale-token', at: Date.now() - 60000 }))
+    store.write({ ...store.read(), topic: '回收后' })
+    assert.equal(store.read().topic, '回收后')
+    assert.equal(existsSync(lockFile), false, '自己的锁正常释放')
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('文件锁真多进程竞争：并发 transact 不丢更新', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'tutorflow-mp-'))
+  try {
+    createStore(dir).write({ ...emptyState(), counter: 0 })
+    const script = `
+      import { createStore } from ${JSON.stringify(path.join(root, 'lib/store.js'))}
+      const store = createStore(process.argv[1])
+      for (let i = 0; i < 20; i += 1) {
+        store.transact((s) => ({ state: { ...s, counter: (s.counter || 0) + 1 }, result: null }))
+      }
+    `
+    const run = () => new Promise((resolve, reject) => {
+      const child = spawn(process.execPath, ['--input-type=module', '-e', script, dir], { stdio: ['ignore', 'pipe', 'pipe'] })
+      let err = ''
+      child.stderr.on('data', (d) => { err += d })
+      child.on('error', reject)
+      child.on('close', (code) => (code === 0 ? resolve() : reject(new Error(err || `exit ${code}`))))
+    })
+    await Promise.all([run(), run(), run(), run()])
+    assert.equal(createStore(dir).read().counter, 80, '4 进程 × 20 次递增不能丢更新')
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('未知错误类型记 unknown，不冒充 concept 污染画像', () => {
+  assert.equal(normalizeErrorType('某种没见过的错法'), 'unknown')
+  assert.equal(normalizeErrorType('unknown'), 'unknown')
+  assert.equal(normalizeErrorType('概念没建立'), 'concept')
+  let { state, result } = dispatch(emptyState(), {
+    type: 'plan', topic: '机会成本',
+    steps: [{ concept: '机会成本定义', goal: '放弃的最高价值', check: '机会成本是什么？', difficulty: 1 }],
+  })
+  ;({ state, result } = dispatch(state, { type: 'answer', text: '就是花掉的钱', verdict: 'incorrect' }))
+  assert.equal(result.errorType, 'unknown', '模型没给错误类型时不硬归 concept')
+  const row = Object.values(state.mastery)[0]
+  assert.equal(row.errors.unknown, 1)
+  assert.equal(row.errors.concept, undefined)
+  assert.match(result.say, /看不准|诊断/)
+  // 画像：unknown 不抢主导类型
+  const mixed = applyEvidence(row, { label: row.label, verdict: 'incorrect', errorType: 'computation' })
+  assert.equal(summarize({ a: mixed }).dominantError, 'computation')
+  assert.equal(selectMove({ step: null, mode: 'scaffold', verdict: 'incorrect', errorType: 'unknown', concept: '机会成本' }).kind, 'reteach')
 })

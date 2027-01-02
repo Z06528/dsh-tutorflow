@@ -23,7 +23,7 @@ const MODE_ENUM = ['scaffold', 'exam', 'gap', 'brief', 'explore']
 const INTENT_ENUM = ['learn', 'quick', 'exam', 'review', 'explore']
 const KNOWLEDGE_ENUM = ['concept', 'principle', 'procedure', 'code', 'math', 'data', 'open', 'fact', 'skill', 'mixed']
 const VERDICT_ENUM = ['correct', 'partial', 'wrong', 'incorrect', 'unclear']
-const ERROR_ENUM = ['concept', 'procedure', 'computation', 'reading', 'recall', 'expression', 'none']
+const ERROR_ENUM = ['concept', 'procedure', 'computation', 'reading', 'recall', 'expression', 'unknown', 'none']
 const HINT_ENUM = ['light', 'idea', 'formula', 'solution']
 const PLOT_ENUM = ['function', 'normal_pdf', 'normal_cdf', 'integral', 'coordinate', 'concept_map', 'flowchart', 'discrete_vs_continuous', 'bar', 'series', 'table', 'tree', 'timeline', 'code']
 
@@ -178,7 +178,7 @@ export function createTutorTools(store, host = {}) {
         text: { type: 'string', description: '学生原话。' },
         verdict: { type: 'string', enum: VERDICT_ENUM, description: '你的判定。拿不准就填 unclear，引擎会继续追问而不是放行。' },
         judgement: { type: 'string', enum: VERDICT_ENUM, description: 'verdict 的旧名字，二者等价。' },
-        errorType: { type: 'string', enum: ERROR_ENUM, description: '错在哪一类：概念、步骤、计算、审题、记忆、表达。' },
+        errorType: { type: 'string', enum: ERROR_ENUM, description: '错在哪一类：概念、步骤、计算、审题、记忆、表达；看不准就填 unknown，不要硬归概念。' },
         evidence: { type: 'string', description: '一句话说清缺了什么，会写进记忆。' },
         confidence: { type: 'number', description: '0 到 1，你对这次判定的把握（模型的把握，不是学生的）。低于 0.4 引擎会把判定降级为 unclear 追问、不记账，防误判污染掌握度。' },
         callId: { type: 'string', description: '幂等键：为这一次学生回答生成一个稳定 ID，宿主/模型重试同一回答时复用同一个 callId，引擎不会重复记账推进。' },
