@@ -121,7 +121,7 @@ dsh plugin --profile web remove dsh-tutorflow
 
 ```sh
 cd dsh-tutorflow
-node --test test/tutorflow.test.mjs     # 55 项
+node --test test/tutorflow.test.mjs     # 65 项
 node scripts/simulate.mjs /tmp/trace.json   # 生成跨学科教学轨迹，供模型在环测试
 npm pack
 ```
@@ -132,6 +132,19 @@ npm pack
 跨学科测试报告与已知问题见 [docs/TEST-REPORT.md](docs/TEST-REPORT.md)。
 
 ## 更新日志
+
+### 0.7.3 — 幂等与可信度边界：撤销不误删、缺 confidence 不记账
+
+- 每条已记证据分配 `evidenceId` 并在记账返回中可见。撤销新增独立
+  `revokeId` 并强制绑定 `targetEvidenceId`：只撤销指定证据，目标已撤销或
+  不存在则幂等返回，绝不回退删除最新证据；撤销 A 后提交 B、再重试撤销
+  A 不会误删 B。旧调用不带 ID 仍可撤销最近一条，返回中会提示应带 ID。
+- 模型提交明确 verdict 却缺失 `confidence` 时降级为 unclear 追问、不更新
+  掌握度证据，也不消费 `callId`，补上把握后可同 ID 重记；显式 0 同样不
+  记账。课程包 signals/myths 的可靠判定不受影响。
+- `callId` 保持可选：缺失时用同一步 + 回答指纹 + 60 秒时间窗兜底去重，
+  窗内相同回答视为重试，超窗后相同答案可再成新证据，不阻止合法重复作答。
+  测试 62 → 65 项。
 
 ### 0.7.2 — 边界修复：证据不误记、状态不乱变、并发不丢数据
 

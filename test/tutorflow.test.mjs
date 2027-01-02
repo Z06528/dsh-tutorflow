@@ -201,19 +201,19 @@ test('陌生知识点的完整闭环：诊断 → 讲解 → 判错 → 换讲�
   assert.equal(questions(result.ask), 1)
   const firstStyle = result.style
 
-  ;({ state, result } = dispatch(state, { type: 'answer', text: '上面空气走得更快所以压力更小', verdict: 'incorrect', errorType: 'concept', evidence: '把流速当成原因，说不出压力差的来源' }))
+  ;({ state, result } = dispatch(state, { type: 'answer', text: '上面空气走得更快所以压力更小', verdict: 'incorrect', confidence: 0.9, errorType: 'concept', evidence: '把流速当成原因，说不出压力差的来源' }))
   assert.equal(result.advance, false)
   assert.equal(result.errorType, 'concept')
   assert.notEqual(result.style, firstStyle, '答错必须换一种表征')
   assert.equal(questions(result.ask), 1)
 
-  ;({ state, result } = dispatch(state, { type: 'answer', text: '机翼把空气往下推，空气反过来把机翼往上推', verdict: 'correct' }))
+  ;({ state, result } = dispatch(state, { type: 'answer', text: '机翼把空气往下推，空气反过来把机翼往上推', verdict: 'correct', confidence: 0.9 }))
   assert.equal(result.judgement, 'correct')
   assert.equal(result.advance, false, '答对一次不能直接过')
   assert.equal(result.moveKind, 'verify')
   assert.equal(questions(result.ask), 1)
 
-  ;({ state, result } = dispatch(state, { type: 'answer', text: '如果机翼不改变气流方向，就没有升力', verdict: 'correct' }))
+  ;({ state, result } = dispatch(state, { type: 'answer', text: '如果机翼不改变气流方向，就没有升力', verdict: 'correct', confidence: 0.9 }))
   assert.equal(result.advance, true)
   assert.ok(state.plan.cursor >= 1)
 })
@@ -223,7 +223,7 @@ test('诊断阶段学生给出的说法会被当成假设，而不是被无视',
   const placed = dispatch(started.state, {
     type: 'answer',
     text: '上面空气走得更快，所以压力更小，飞机就被托起来了',
-    verdict: 'incorrect',
+    verdict: 'incorrect', confidence: 0.9,
     errorType: 'concept',
     evidence: '把流速当成原因',
   })
@@ -265,7 +265,7 @@ test('开放式问题走多视角路线，并且答错能被分型', () => {
   const started = dispatch(emptyState(), { type: 'start', question: '远程办公该不该长期推行？' })
   assert.equal(started.state.knowledgeType, 'open')
   assert.match(started.result.plan.steps.map((s) => s.goal).join('/'), /边界|可能|证据|综合/)
-  const answered = dispatch(started.state, { type: 'answer', text: '我觉得看情况', verdict: 'partial', errorType: 'expression' })
+  const answered = dispatch(started.state, { type: 'answer', text: '我觉得看情况', verdict: 'partial', confidence: 0.9, errorType: 'expression' })
   assert.equal(answered.result.advance, false)
   assert.match(answered.result.say, /句式|说不清|表达/)
   assert.equal(questions(answered.result.ask), 1)
@@ -277,7 +277,7 @@ test('开放式问题走多视角路线，并且答错能被分型', () => {
 
 test('错误分型决定补法：算错不重讲概念', () => {
   const started = dispatch(emptyState(), { type: 'start', question: '什么是矩阵的特征值？' })
-  const wrong = dispatch(started.state, { type: 'answer', text: 'det(A-λI)=0 解得', verdict: 'incorrect', errorType: 'computation' })
+  const wrong = dispatch(started.state, { type: 'answer', text: 'det(A-λI)=0 解得', verdict: 'incorrect', confidence: 0.9, errorType: 'computation' })
   assert.equal(wrong.result.errorType, 'computation')
   assert.equal(wrong.result.errorLabel, '概念对了但算错')
   assert.match(wrong.result.say, /算|那一行/)
@@ -298,8 +298,8 @@ test('模型不给判定时，绝不默认答对', () => {
 test('连续两次卡在同一处会把问题变小，而不是重复解释', () => {
   const started = dispatch(emptyState(), { type: 'start', question: 'Python 装饰器是什么？' })
   const placed = dispatch(started.state, { type: 'answer', text: '写过函数，装饰器只见过 @ 符号' })
-  const first = dispatch(placed.state, { type: 'answer', text: '就是加个 @ 吧', verdict: 'incorrect', errorType: 'concept' })
-  const second = dispatch(first.state, { type: 'answer', text: '功能性包装？', verdict: 'incorrect', errorType: 'concept' })
+  const first = dispatch(placed.state, { type: 'answer', text: '就是加个 @ 吧', verdict: 'incorrect', confidence: 0.9, errorType: 'concept' })
+  const second = dispatch(first.state, { type: 'answer', text: '功能性包装？', verdict: 'incorrect', confidence: 0.9, errorType: 'concept' })
   assert.equal(first.result.moveKind, 'reteach')
   assert.equal(second.result.moveKind, 'simplify')
   assert.equal(second.result.support, -1)
@@ -311,7 +311,7 @@ test('表征轮换不重复：连续答错依次换到三种不同讲法', () =>
   let { state } = dispatch(emptyState(), { type: 'start', question: '什么是机会成本？' })
   const seen = []
   for (let i = 0; i < 3; i += 1) {
-    const step = dispatch(state, { type: 'answer', text: '就是花钱买的东西', verdict: 'incorrect', errorType: 'concept' })
+    const step = dispatch(state, { type: 'answer', text: '就是花钱买的东西', verdict: 'incorrect', confidence: 0.9, errorType: 'concept', callId: `rot-${i}` })
     seen.push(step.result.style)
     state = step.state
   }
@@ -325,13 +325,13 @@ test('表征轮换不重复：连续答错依次换到三种不同讲法', () =>
 test('一次答对不算掌握，跨天到过场才算', () => {
   let { state } = dispatch(emptyState(), { type: 'start', question: '什么是机会成本？' })
   const key = normalizeConcept('机会成本')
-  ;({ state } = answerCurrent(state, { verdict: 'correct' }))
+  ;({ state } = answerCurrent(state, { verdict: 'correct', confidence: 0.9, callId: 'mastery-1' }))
   const first = state.mastery[key]
   assert.ok(first, '应当记录掌握度')
   assert.ok(first.confidence < 0.45, `单次答对置信度应当很低，实际 ${first.confidence}`)
   assert.notEqual(first.status, 'mastered')
   assert.notEqual(first.status, 'solid')
-  ;({ state } = answerCurrent(state, { verdict: 'correct' }))
+  ;({ state } = answerCurrent(state, { verdict: 'correct', confidence: 0.9, callId: 'mastery-2' }))
   const second = state.mastery[key]
   assert.ok(second.evidence >= 2)
   assert.ok(second.confidence > first.confidence)
@@ -339,8 +339,8 @@ test('一次答对不算掌握，跨天到过场才算', () => {
 
 test('掌握度记录错误类型，并能给出最弱项与复习排期', () => {
   let { state } = dispatch(emptyState(), { type: 'start', question: '什么是机会成本？' })
-  ;({ state } = answerCurrent(state, { verdict: 'incorrect', errorType: 'concept' }))
-  ;({ state } = answerCurrent(state, { verdict: 'incorrect', errorType: 'concept' }))
+  ;({ state } = answerCurrent(state, { verdict: 'incorrect', confidence: 0.9, errorType: 'concept', callId: 'err-1' }))
+  ;({ state } = answerCurrent(state, { verdict: 'incorrect', confidence: 0.9, errorType: 'concept', callId: 'err-2' }))
   const key = normalizeConcept('机会成本')
   assert.equal(state.mastery[key].errors.concept, 2)
   const summary = summarize(state.mastery)
@@ -375,7 +375,7 @@ test('v1 旧状态能被迁移，掌握度和错题不丢', () => {
 
 test('复习动作能把最该复习的知识点取出来', () => {
   let { state } = dispatch(emptyState(), { type: 'start', question: '什么是机会成本？' })
-  ;({ state } = answerCurrent(state, { verdict: 'incorrect', errorType: 'concept' }))
+  ;({ state } = answerCurrent(state, { verdict: 'incorrect', confidence: 0.9, errorType: 'concept' }))
   const review = dispatch(state, { type: 'progress', action: 'review' })
   assert.equal(review.result.concept, '机会成本')
   assert.match(review.result.say, /复习/)
@@ -647,7 +647,7 @@ test('模型能力分档：小模型档下引擎承担判定与路线', () => {
   const small = dispatch(started.state, { type: 'progress', action: 'set', modelTier: 'small' })
   assert.equal(small.state.preferences.modelTier, 'small')
   const step = small.state.plan.steps[small.state.plan.cursor]
-  const answered = dispatch(small.state, { type: 'answer', text: '放弃掉的那个最好的选择', verdict: 'correct' })
+  const answered = dispatch(small.state, { type: 'answer', text: '放弃掉的那个最好的选择', verdict: 'correct', confidence: 0.9 })
   assert.equal(answered.result.constraints.tier, 'small')
   assert.equal(answered.result.constraints.needsVerdict, false)
   assert.ok(formatCoach(answered.result).includes('小模型'))
@@ -658,14 +658,14 @@ test('模型能力分档：小模型档下引擎承担判定与路线', () => {
 
 test('学生反问时先回答再收回主线，不当成答错', () => {
   const started = dispatch(emptyState(), { type: 'start', question: '什么是矩阵的特征值？' })
-  const asked = dispatch(started.state, { type: 'answer', text: '那如果矩阵不是方阵，就没有特征值了吧？', verdict: 'partial', errorType: 'concept' })
+  const asked = dispatch(started.state, { type: 'answer', text: '那如果矩阵不是方阵，就没有特征值了吧？', verdict: 'partial', confidence: 0.9, errorType: 'concept' })
   assert.equal(asked.result.moveKind, 'answer-back')
   assert.equal(asked.result.advance, false)
   assert.equal(asked.result.judgement, null)
   assert.match(asked.result.say, /追问|直接.*回答/)
   assert.equal(questions(asked.result.ask), 1)
   // 试探性作答（有问号但没有疑问词）仍然按回答处理
-  const tentative = dispatch(started.state, { type: 'answer', text: '功能性包装？', verdict: 'incorrect', errorType: 'concept' })
+  const tentative = dispatch(started.state, { type: 'answer', text: '功能性包装？', verdict: 'incorrect', confidence: 0.9, errorType: 'concept' })
   assert.notEqual(tentative.result.moveKind, 'answer-back')
 })
 
@@ -673,7 +673,7 @@ test('同一个点卡太久会诚实收束，而不是换第七种说法', () =>
   let { state } = dispatch(emptyState(), { type: 'start', question: '什么是机会成本？' })
   let last = null
   for (let i = 0; i < 7; i += 1) {
-    last = dispatch(state, { type: 'answer', text: '还是不太明白', verdict: 'unclear' })
+    last = dispatch(state, { type: 'answer', text: '还是不太明白', verdict: 'unclear', confidence: 0.9 })
     state = last.state
     if (last.result.moveKind === 'unsettled') break
   }
@@ -735,7 +735,7 @@ test('回忆：本地记录能找回知识点与错题，且不改状态', async
   try {
     const store = createStore(dir)
     let { state } = dispatch(emptyState(), { type: 'start', question: '什么是概率密度函数？' })
-    state = dispatch(state, { type: 'answer', text: '密度就是概率', verdict: 'incorrect', errorType: 'concept' }).state
+    state = dispatch(state, { type: 'answer', text: '密度就是概率', verdict: 'incorrect', confidence: 0.9, errorType: 'concept' }).state
     store.write(state)
     const before = readFileSync(store.file, 'utf8')
     const hits = recallLocal(store.read(), '概率密度')
@@ -773,7 +773,7 @@ test('回忆：DSH 0.4 会话搜索只搜当前工作区并排除当前会话', 
 
 test('适配 DSH 0.4：版本范围放宽且客户端注册侧栏入口', () => {
   const pkg = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8'))
-  assert.equal(pkg.version, '0.7.2')
+  assert.equal(pkg.version, '0.7.3')
   assert.match(pkg.engines.dsh, /<0\.5\.0-0/)
   for (const range of Object.values(pkg.peerDependencies)) assert.match(range, /<0\.5\.0-0/)
   const client = readFileSync(path.join(root, 'client.browser.js'), 'utf8')
@@ -802,15 +802,15 @@ test('独立完成才算掌握：靠提示答对打折且不能堆出已掌握',
   const day = 86400000
   let assisted = null
   for (let i = 0; i < 6; i += 1) {
-    assisted = applyEvidence(assisted, { label: '导数', verdict: 'correct', hintLevel: 'formula', at: Date.now() + i * day })
+    assisted = applyEvidence(assisted, { label: '导数', verdict: 'correct', confidence: 0.9, hintLevel: 'formula', at: Date.now() + i * day })
   }
   assert.equal(assisted.assisted, 6)
   assert.equal(assisted.independent, 0)
   assert.notEqual(assisted.status, 'mastered')
   assert.notEqual(assisted.status, 'solid')
 
-  const solo = applyEvidence(null, { label: '导数', verdict: 'correct', at: Date.now() })
-  const helped = applyEvidence(null, { label: '导数', verdict: 'correct', hintLevel: 'formula', at: Date.now() })
+  const solo = applyEvidence(null, { label: '导数', verdict: 'correct', confidence: 0.9, at: Date.now() })
+  const helped = applyEvidence(null, { label: '导数', verdict: 'correct', confidence: 0.9, hintLevel: 'formula', at: Date.now() })
   assert.ok(helped.score < solo.score)
   assert.ok(helped.intervalDays <= solo.intervalDays)
   assert.equal(solo.independent, 1)
@@ -823,14 +823,14 @@ test('靠提示答对后还要无提示确认：证据打折、提示被消费',
   let { state } = dispatch(emptyState(), { type: 'start', topic: '概率密度函数', note: '我不理解概率密度函数' })
   ;({ state } = dispatch(state, { type: 'hint', level: 'formula' }))
   let result
-  ;({ state, result } = dispatch(state, { type: 'answer', text: '密度是单位长度上的概率', verdict: 'correct' }))
+  ;({ state, result } = dispatch(state, { type: 'answer', text: '密度是单位长度上的概率', verdict: 'correct', confidence: 0.9 }))
   assert.equal(result.advance, false)
   const row = Object.values(state.mastery)[0]
   assert.equal(row.assisted, 1)
   assert.equal(row.independent, 0)
   assert.equal(state.focus.hintLevel, null)
   assert.equal(state.exercises.at(-1).hintLevel, 'formula')
-  ;({ state, result } = dispatch(state, { type: 'answer', text: '换个区间也是面积算概率', verdict: 'correct' }))
+  ;({ state, result } = dispatch(state, { type: 'answer', text: '换个区间也是面积算概率', verdict: 'correct', confidence: 0.9 }))
   const row2 = Object.values(state.mastery)[0]
   assert.equal(row2.independent, 1)
   assert.equal(state.exercises.at(-1).hintLevel, null)
@@ -912,49 +912,49 @@ test('确定度三维：猜对不算独立证据，自信答错标误解风险',
   assert.equal(normalizeSelfConfidence('猜的'), 'guess')
   assert.equal(normalizeSelfConfidence(0.9), 'confident')
   assert.equal(normalizeSelfConfidence('没说'), null)
-  assert.equal(classifyEvidence({ verdict: 'correct', selfConfidence: 'guess' }).countsIndependent, false)
-  assert.equal(classifyEvidence({ verdict: 'incorrect', selfConfidence: 'confident' }).kind, 'confident_wrong')
+  assert.equal(classifyEvidence({ verdict: 'correct', confidence: 0.9, selfConfidence: 'guess' }).countsIndependent, false)
+  assert.equal(classifyEvidence({ verdict: 'incorrect', confidence: 0.9, selfConfidence: 'confident' }).kind, 'confident_wrong')
 
-  const guessed = applyEvidence(null, { label: '导数', verdict: 'correct', selfConfidence: 'guess', at: Date.now() })
+  const guessed = applyEvidence(null, { label: '导数', verdict: 'correct', confidence: 0.9, selfConfidence: 'guess', at: Date.now() })
   assert.equal(guessed.independent, 0)
   assert.equal(guessed.guessedCorrect, 1)
-  const solo = applyEvidence(null, { label: '导数', verdict: 'correct', selfConfidence: 'confident', at: Date.now() })
+  const solo = applyEvidence(null, { label: '导数', verdict: 'correct', confidence: 0.9, selfConfidence: 'confident', at: Date.now() })
   assert.equal(solo.independent, 1)
   assert.ok(guessed.score < solo.score)
   assert.ok(guessed.intervalDays <= solo.intervalDays)
 
   // 猜对堆不出「稳了」：独立证据为 0
   let row = null
-  for (let i = 0; i < 6; i += 1) row = applyEvidence(row, { label: '极限', verdict: 'correct', selfConfidence: 'guess', at: Date.now() + i * 86400000 })
+  for (let i = 0; i < 6; i += 1) row = applyEvidence(row, { label: '极限', verdict: 'correct', confidence: 0.9, selfConfidence: 'guess', at: Date.now() + i * 86400000 })
   assert.equal(row.independent, 0)
   assert.notEqual(row.status, 'solid')
   assert.notEqual(row.status, 'mastered')
 
-  const wrong = applyEvidence(null, { label: '极限', verdict: 'incorrect', selfConfidence: 'confident', errorType: 'concept', at: Date.now() })
+  const wrong = applyEvidence(null, { label: '极限', verdict: 'incorrect', confidence: 0.9, selfConfidence: 'confident', errorType: 'concept', at: Date.now() })
   assert.equal(wrong.confidentWrong, 1)
   assert.equal(wrong.misconceptionRisk, true)
-  const fixed = applyEvidence(wrong, { label: '极限', verdict: 'correct', selfConfidence: 'hesitant', at: Date.now() + 86400000 })
+  const fixed = applyEvidence(wrong, { label: '极限', verdict: 'correct', confidence: 0.9, selfConfidence: 'hesitant', at: Date.now() + 86400000 })
   assert.equal(fixed.misconceptionRisk, false)
   assert.equal(fixed.hesitantCorrect, 1)
 
   // 没自报行为不变：旧调用照常记独立答对
-  const plain = applyEvidence(null, { label: '导数', verdict: 'correct', at: Date.now() })
+  const plain = applyEvidence(null, { label: '导数', verdict: 'correct', confidence: 0.9, at: Date.now() })
   assert.equal(plain.independent, 1)
   assert.equal(plain.selfReports, 0)
 })
 
 test('校准度：自报与实际对照，样本少不下结论，误解风险复习优先', () => {
   let row = null
-  row = applyEvidence(row, { label: '积分', verdict: 'incorrect', selfConfidence: 'confident', at: Date.now() })
+  row = applyEvidence(row, { label: '积分', verdict: 'incorrect', confidence: 0.9, selfConfidence: 'confident', at: Date.now() })
   assert.equal(calibrationOf(row), null)
-  row = applyEvidence(row, { label: '积分', verdict: 'incorrect', selfConfidence: 'confident', at: Date.now() + 86400000 })
+  row = applyEvidence(row, { label: '积分', verdict: 'incorrect', confidence: 0.9, selfConfidence: 'confident', at: Date.now() + 86400000 })
   const cal = calibrationOf(row)
   assert.equal(cal.tendency, 'overconfident')
   assert.ok(cal.score < 0.5)
 
   const now = Date.now()
-  const risky = applyEvidence(null, { label: '甲概念', verdict: 'incorrect', selfConfidence: 'confident', at: now - 2 * 86400000 })
-  const plainWrong = applyEvidence(null, { label: '乙概念', verdict: 'incorrect', at: now - 2 * 86400000 })
+  const risky = applyEvidence(null, { label: '甲概念', verdict: 'incorrect', confidence: 0.9, selfConfidence: 'confident', at: now - 2 * 86400000 })
+  const plainWrong = applyEvidence(null, { label: '乙概念', verdict: 'incorrect', confidence: 0.9, at: now - 2 * 86400000 })
   const due = dueForReview({ a: risky, b: plainWrong }, now, 2)
   assert.equal(due[0].label, '甲概念')
   assert.equal(summarize({ a: risky }).weak[0].misconceptionRisk, true)
@@ -963,7 +963,7 @@ test('校准度：自报与实际对照，样本少不下结论，误解风险�
 test('引擎三维分支：猜对不推进、自信答错先问依据，工具带 studentConfidence', () => {
   let { state } = dispatch(emptyState(), { type: 'start', topic: '概率密度函数', note: '我不理解概率密度函数' })
   let result
-  ;({ state, result } = dispatch(state, { type: 'answer', text: '密度是单位长度上的概率', verdict: 'correct', studentConfidence: 'guess' }))
+  ;({ state, result } = dispatch(state, { type: 'answer', text: '密度是单位长度上的概率', verdict: 'correct', confidence: 0.9, studentConfidence: 'guess' }))
   assert.equal(result.advance, false)
   assert.match(result.say, /猜对/)
   assert.match(result.say, /变式|换一个条件/)
@@ -973,7 +973,7 @@ test('引擎三维分支：猜对不推进、自信答错先问依据，工具�
   assert.equal(state.exercises.at(-1).evidenceKind, 'guessed_correct')
 
   let s2 = dispatch(emptyState(), { type: 'start', topic: '概率密度函数', note: '我不理解概率密度函数' }).state
-  ;({ state: s2, result } = dispatch(s2, { type: 'answer', text: '密度就是某一点的概率，我确定', verdict: 'incorrect', errorType: 'concept', studentConfidence: 'confident' }))
+  ;({ state: s2, result } = dispatch(s2, { type: 'answer', text: '密度就是某一点的概率，我确定', verdict: 'incorrect', confidence: 0.9, errorType: 'concept', studentConfidence: 'confident' }))
   assert.equal(result.advance, false)
   assert.match(result.say, /自信答错/)
   assert.match(result.say, /依据/)
@@ -992,25 +992,25 @@ test('引擎三维分支：猜对不推进、自信答错先问依据，工具�
 
 test('先猜后讲记账：猜错不扣分、自信猜错标风险、猜对不算独立证据', async () => {
   const { applyPrediction } = await import('../lib/mastery.js')
-  const miss = applyPrediction(null, { label: '甲概念', verdict: 'incorrect', selfConfidence: 'guess' })
+  const miss = applyPrediction(null, { label: '甲概念', verdict: 'incorrect', confidence: 0.9, selfConfidence: 'guess' })
   assert.equal(miss.score, 30)
   assert.equal(miss.predictions, 1)
   assert.equal(miss.predictionMisses, 1)
   assert.equal(miss.misconceptionRisk, false)
   assert.equal(miss.wrong, 0)
 
-  const confidentMiss = applyPrediction(null, { label: '甲概念', verdict: 'incorrect', selfConfidence: 'confident' })
+  const confidentMiss = applyPrediction(null, { label: '甲概念', verdict: 'incorrect', confidence: 0.9, selfConfidence: 'confident' })
   assert.equal(confidentMiss.score, 30)
   assert.equal(confidentMiss.confidentPredictionMisses, 1)
   assert.equal(confidentMiss.misconceptionRisk, true)
 
-  const hit = applyPrediction(null, { label: '甲概念', verdict: 'correct', selfConfidence: 'confident' })
+  const hit = applyPrediction(null, { label: '甲概念', verdict: 'correct', confidence: 0.9, selfConfidence: 'confident' })
   assert.equal(hit.predictionHits, 1)
   assert.equal(hit.independent, 0)
   assert.equal(hit.evidence, 0)
   assert.equal(hit.selfReports, 1)
 
-  const noGuess = applyPrediction(null, { label: '甲概念', verdict: 'unclear' })
+  const noGuess = applyPrediction(null, { label: '甲概念', verdict: 'unclear', confidence: 0.9 })
   assert.equal(noGuess.predictions, 1)
   assert.equal(noGuess.predictionHits + noGuess.predictionMisses, 0)
 })
@@ -1029,7 +1029,7 @@ test('引擎先猜后讲：新步先下注，猜错走对照不推进，之后�
   assert.match(result.say, /先猜后讲/)
   assert.match(result.say, /能对照判定/)
 
-  ;({ state, result } = dispatch(state, { type: 'answer', text: '我猜机会成本就是花掉的钱，我很确定', verdict: 'incorrect', errorType: 'concept', studentConfidence: 'confident' }))
+  ;({ state, result } = dispatch(state, { type: 'answer', text: '我猜机会成本就是花掉的钱，我很确定', verdict: 'incorrect', confidence: 0.9, errorType: 'concept', studentConfidence: 'confident' }))
   assert.equal(result.moveKind, 'predict-contrast')
   assert.equal(result.advance, false)
   assert.match(result.say, /并排/)
@@ -1042,7 +1042,7 @@ test('引擎先猜后讲：新步先下注，猜错走对照不推进，之后�
   assert.equal(state.focus.wrongStreak, 0)
 
   // 对照之后同一检查题的正式回答走正常记账。
-  ;({ state, result } = dispatch(state, { type: 'answer', text: '机会成本是放弃的最高价值选项', verdict: 'correct' }))
+  ;({ state, result } = dispatch(state, { type: 'answer', text: '机会成本是放弃的最高价值选项', verdict: 'correct', confidence: 0.9 }))
   assert.notEqual(result.moveKind, 'predict-contrast')
   assert.equal(Object.values(state.mastery)[0].correct, 1)
 })
@@ -1100,7 +1100,7 @@ test('H4+M2 看完解答按 solution 记 assisted，提示只升不降', () => {
   assert.equal(state.focus.hintLevel, 'formula', '降级提示不能洗白深度')
   ;({ state } = dispatch(state, { type: 'hint', level: 'solution' }))
   assert.equal(state.focus.hintLevel, 'solution')
-  ;({ state } = dispatch(state, { type: 'answer', text: '密度是单位长度上的概率', verdict: 'correct' }))
+  ;({ state } = dispatch(state, { type: 'answer', text: '密度是单位长度上的概率', verdict: 'correct', confidence: 0.9 }))
   const row = Object.values(state.mastery)[0]
   assert.equal(row.assisted, 1)
   assert.equal(row.independent, 0)
@@ -1109,9 +1109,9 @@ test('H4+M2 看完解答按 solution 记 assisted，提示只升不降', () => {
 test('H1+H2 callId 幂等不重复记账，低置信判定降级，correctsPrevious 可撤销', () => {
   let { state } = dispatch(emptyState(), { type: 'start', topic: '概率密度函数', note: '我不理解概率密度函数' })
   let result
-  ;({ state, result } = dispatch(state, { type: 'answer', text: '密度是单位长度上的概率', verdict: 'correct', callId: 'a1' }))
+  ;({ state, result } = dispatch(state, { type: 'answer', text: '密度是单位长度上的概率', verdict: 'correct', confidence: 0.9, callId: 'a1' }))
   const ev1 = Object.values(state.mastery)[0].evidence
-  ;({ state, result } = dispatch(state, { type: 'answer', text: '密度是单位长度上的概率', verdict: 'correct', callId: 'a1' }))
+  ;({ state, result } = dispatch(state, { type: 'answer', text: '密度是单位长度上的概率', verdict: 'correct', confidence: 0.9, callId: 'a1' }))
   assert.equal(result.duplicate, true)
   assert.equal(Object.values(state.mastery)[0].evidence, ev1, '重复调用不重复记账')
   // 低置信误判不进账
@@ -1159,13 +1159,13 @@ test('M3+M9+M10 输入防御：坏状态不抛错不 NaN，非法 verdict 不推
   assert.equal(bad.focus.hintLevel, null)
   const out = dispatch(bad, { type: 'progress', action: 'get' })
   assert.ok(out.result.say)
-  assert.equal(selectMove({ step: null, mode: 'scaffold', verdict: 'foo', evidenceAtStep: 99, evidenceRequired: 0 }).kind, 'probe')
-  const row = applyEvidence(null, { label: '甲', verdict: 'foo' })
+  assert.equal(selectMove({ step: null, mode: 'scaffold', verdict: 'foo', confidence: 0.9, evidenceAtStep: 99, evidenceRequired: 0 }).kind, 'probe')
+  const row = applyEvidence(null, { label: '甲', verdict: 'foo', confidence: 0.9 })
   assert.equal(row.evidence, 0, '非法 verdict 不记账')
-  const row2 = applyEvidence(null, { label: '甲', verdict: 'incorrect', errorType: '任意键' })
+  const row2 = applyEvidence(null, { label: '甲', verdict: 'incorrect', confidence: 0.9, errorType: '任意键' })
   assert.deepEqual(row2.errors, {}, 'errorType 白名单外不进画像')
   let capped = null
-  for (let i = 0; i < 45; i += 1) capped = applyEvidence(capped, { label: '甲', verdict: 'correct', at: Date.now() + i * 86400000 })
+  for (let i = 0; i < 45; i += 1) capped = applyEvidence(capped, { label: '甲', verdict: 'correct', confidence: 0.9, at: Date.now() + i * 86400000 })
   assert.ok(capped.evidence <= 40, 'MAX_EVIDENCE 生效')
 })
 
@@ -1183,7 +1183,7 @@ test('无可靠 verdict 不记账：启发式改 unclear 且不消费 callId，�
   assert.equal(Object.values(state.mastery).reduce((n, r) => n + r.evidence, 0), 0, '不污染 mastery')
   assert.equal(state.processedAnswers.length, 0, 'unclear 不消费 callId')
   // 模型补上可靠判定后，同一 callId 可以重记
-  ;({ state, result } = dispatch(state, { type: 'answer', text: '机会成本是放弃的最高价值选项', verdict: 'correct', callId: 'nv1' }))
+  ;({ state, result } = dispatch(state, { type: 'answer', text: '机会成本是放弃的最高价值选项', verdict: 'correct', confidence: 0.9, callId: 'nv1' }))
   assert.notEqual(result.duplicate, true)
   assert.equal(Object.values(state.mastery)[0].correct, 1)
   // 课程包 signals 的可靠判定不受影响
@@ -1200,12 +1200,12 @@ test('课程结束后误调用 answer 不重开课、不改变教学状态', () 
   })
   state = { ...state, phase: 'mastered', awaiting: null, plan: { ...state.plan, cursor: state.plan.steps.length } }
   const before = JSON.stringify({ plan: state.plan, mastery: state.mastery, phase: state.phase, awaiting: state.awaiting, topic: state.topic })
-  const out = dispatch(state, { type: 'answer', text: '机会成本是放弃的最高价值', verdict: 'correct', callId: 'late1' })
+  const out = dispatch(state, { type: 'answer', text: '机会成本是放弃的最高价值', verdict: 'correct', confidence: 0.9, callId: 'late1' })
   assert.equal(out.result.phase, 'mastered')
   assert.equal(out.result.courseEnded, true)
   assert.equal(JSON.stringify({ plan: out.state.plan, mastery: out.state.mastery, phase: out.state.phase, awaiting: out.state.awaiting, topic: out.state.topic }), before)
   assert.equal(out.state.processedAnswers.length, 0)
-  const idle = dispatch(emptyState(), { type: 'answer', text: '随便答一句', verdict: 'correct' })
+  const idle = dispatch(emptyState(), { type: 'answer', text: '随便答一句', verdict: 'correct', confidence: 0.9 })
   assert.equal(idle.result.phase, 'idle')
   assert.equal(idle.state.plan, null)
   assert.deepEqual(idle.state.mastery, {})
@@ -1221,19 +1221,19 @@ test('路线变化/姿态切换/重讲后旧 prediction 作废，不再当预测
   assert.equal(result.awaitingPrediction, true)
   ;({ state, result } = dispatch(state, planAction(1)))
   assert.equal(result.awaitingPrediction, false)
-  ;({ state, result } = dispatch(state, { type: 'answer', text: '机会成本是放弃的最高价值', verdict: 'correct' }))
+  ;({ state, result } = dispatch(state, { type: 'answer', text: '机会成本是放弃的最高价值', verdict: 'correct', confidence: 0.9 }))
   assert.notEqual(result.moveKind, 'predict-contrast')
   assert.equal(Object.values(state.mastery)[0].predictions || 0, 0)
   assert.equal(Object.values(state.mastery)[0].correct, 1)
   // 姿态切换作废
   ;({ state, result } = dispatch(emptyState(), planAction(2)))
   ;({ state } = dispatch(state, { type: 'mode', mode: 'brief' }))
-  ;({ state, result } = dispatch(state, { type: 'answer', text: '机会成本是放弃的最高价值', verdict: 'correct' }))
+  ;({ state, result } = dispatch(state, { type: 'answer', text: '机会成本是放弃的最高价值', verdict: 'correct', confidence: 0.9 }))
   assert.notEqual(result.moveKind, 'predict-contrast')
   // 重讲（已讲过）作废
   ;({ state, result } = dispatch(emptyState(), planAction(2)))
   ;({ state } = dispatch(state, { type: 'answer', text: '听不懂，换个说法' }))
-  ;({ state, result } = dispatch(state, { type: 'answer', text: '机会成本是放弃的最高价值', verdict: 'correct' }))
+  ;({ state, result } = dispatch(state, { type: 'answer', text: '机会成本是放弃的最高价值', verdict: 'correct', confidence: 0.9 }))
   assert.notEqual(result.moveKind, 'predict-contrast')
   assert.equal(Object.values(state.mastery)[0].predictions || 0, 0)
 })
@@ -1243,13 +1243,13 @@ test('callId 与撤销一致：撤销释放 callId，同/新 callId 重答都走
     type: 'plan', topic: '机会成本',
     steps: [{ concept: '机会成本定义', goal: '放弃的最高价值', check: '机会成本是什么？', difficulty: 1 }],
   })
-  ;({ state } = dispatch(state, { type: 'answer', text: '就是花掉的钱', verdict: 'incorrect', errorType: 'concept', callId: 'x1' }))
+  ;({ state } = dispatch(state, { type: 'answer', text: '就是花掉的钱', verdict: 'incorrect', confidence: 0.9, errorType: 'concept', callId: 'x1' }))
   assert.equal(Object.values(state.mastery)[0].wrong, 1)
   ;({ state, result } = dispatch(state, { type: 'answer', text: '', correctsPrevious: true }))
   assert.equal(result.corrected, true)
   assert.equal(state.processedAnswers.length, 0, '撤销同步释放 callId')
   // 同 callId 按更正判定重答
-  ;({ state, result } = dispatch(state, { type: 'answer', text: '机会成本是放弃的最高价值', verdict: 'correct', callId: 'x1' }))
+  ;({ state, result } = dispatch(state, { type: 'answer', text: '机会成本是放弃的最高价值', verdict: 'correct', confidence: 0.9, callId: 'x1' }))
   assert.notEqual(result.duplicate, true)
   assert.equal(Object.values(state.mastery)[0].correct, 1)
   // 再撤销、重复撤销不误伤，随后新 callId 也能记
@@ -1257,18 +1257,18 @@ test('callId 与撤销一致：撤销释放 callId，同/新 callId 重答都走
   ;({ state, result } = dispatch(state, { type: 'answer', text: '', correctsPrevious: true }))
   assert.notEqual(result.corrected, true)
   assert.equal(state.processedAnswers.length, 0)
-  ;({ state, result } = dispatch(state, { type: 'answer', text: '机会成本是放弃的最高价值', verdict: 'correct', callId: 'x2' }))
+  ;({ state, result } = dispatch(state, { type: 'answer', text: '机会成本是放弃的最高价值', verdict: 'correct', confidence: 0.9, callId: 'x2' }))
   assert.equal(Object.values(state.mastery)[0].correct, 1)
   // 预测证据同样可撤销并释放 callId
   let p = dispatch(emptyState(), {
     type: 'plan', topic: '机会成本',
     steps: [{ concept: '机会成本定义', goal: '放弃的最高价值', check: '机会成本是什么？', difficulty: 2 }],
   })
-  p = dispatch(p.state, { type: 'answer', text: '我猜是花掉的钱', verdict: 'incorrect', callId: 'p1' })
+  p = dispatch(p.state, { type: 'answer', text: '我猜是花掉的钱', verdict: 'incorrect', confidence: 0.9, callId: 'p1' })
   assert.equal(Object.values(p.state.mastery)[0].predictions, 1)
   p = dispatch(p.state, { type: 'answer', text: '', correctsPrevious: true })
   assert.equal(p.result.corrected, true)
-  p = dispatch(p.state, { type: 'answer', text: '我猜是花掉的钱', verdict: 'incorrect', callId: 'p1' })
+  p = dispatch(p.state, { type: 'answer', text: '我猜是花掉的钱', verdict: 'incorrect', confidence: 0.9, callId: 'p1' })
   assert.notEqual(p.result.duplicate, true)
   assert.equal(Object.values(p.state.mastery)[0].predictions, 1, '撤销后重记只算一次')
 })
@@ -1324,14 +1324,104 @@ test('未知错误类型记 unknown，不冒充 concept 污染画像', () => {
     type: 'plan', topic: '机会成本',
     steps: [{ concept: '机会成本定义', goal: '放弃的最高价值', check: '机会成本是什么？', difficulty: 1 }],
   })
-  ;({ state, result } = dispatch(state, { type: 'answer', text: '就是花掉的钱', verdict: 'incorrect' }))
+  ;({ state, result } = dispatch(state, { type: 'answer', text: '就是花掉的钱', verdict: 'incorrect', confidence: 0.9 }))
   assert.equal(result.errorType, 'unknown', '模型没给错误类型时不硬归 concept')
   const row = Object.values(state.mastery)[0]
   assert.equal(row.errors.unknown, 1)
   assert.equal(row.errors.concept, undefined)
   assert.match(result.say, /看不准|诊断/)
   // 画像：unknown 不抢主导类型
-  const mixed = applyEvidence(row, { label: row.label, verdict: 'incorrect', errorType: 'computation' })
+  const mixed = applyEvidence(row, { label: row.label, verdict: 'incorrect', confidence: 0.9, errorType: 'computation' })
   assert.equal(summarize({ a: mixed }).dominantError, 'computation')
-  assert.equal(selectMove({ step: null, mode: 'scaffold', verdict: 'incorrect', errorType: 'unknown', concept: '机会成本' }).kind, 'reteach')
+  assert.equal(selectMove({ step: null, mode: 'scaffold', verdict: 'incorrect', confidence: 0.9, errorType: 'unknown', concept: '机会成本' }).kind, 'reteach')
+})
+
+/* ------------------------------------------------------------------ *
+ * 幂等与可信度边界（0.7.3）：撤销不误删、缺 confidence 不记账、指纹窗兜底
+ * ------------------------------------------------------------------ */
+
+test('撤销幂等：撤销 A 后提交 B，再重试撤销 A 不误删 B', () => {
+  let { state, result } = dispatch(emptyState(), {
+    type: 'plan', topic: '机会成本',
+    steps: [{ concept: '机会成本定义', goal: '放弃的最高价值', check: '机会成本是什么？', difficulty: 1 }],
+  })
+  // 证据 A：误判记账，返回 evidenceId
+  ;({ state, result } = dispatch(state, { type: 'answer', text: '就是花掉的钱', verdict: 'incorrect', confidence: 0.9, errorType: 'concept', callId: 'ev-a-call' }))
+  const evidenceA = result.evidenceId
+  assert.ok(evidenceA, '记账返回 evidenceId')
+  assert.equal(Object.values(state.mastery)[0].wrong, 1)
+  // 带 targetEvidenceId + revokeId 精确撤销 A
+  ;({ state, result } = dispatch(state, { type: 'answer', text: '', correctsPrevious: true, targetEvidenceId: evidenceA, revokeId: 'revoke-a' }))
+  assert.equal(result.corrected, true)
+  assert.equal(Object.values(state.mastery).reduce((n, r) => n + r.wrong, 0), 0, 'A 已撤销')
+  // 提交证据 B
+  ;({ state, result } = dispatch(state, { type: 'answer', text: '机会成本是放弃的最高价值', verdict: 'correct', confidence: 0.9, callId: 'ev-b-call' }))
+  const evidenceB = result.evidenceId
+  assert.ok(evidenceB && evidenceB !== evidenceA)
+  assert.equal(Object.values(state.mastery)[0].correct, 1)
+  // 重试撤销 A（同 revokeId）：幂等返回，B 不被删
+  ;({ state, result } = dispatch(state, { type: 'answer', text: '', correctsPrevious: true, targetEvidenceId: evidenceA, revokeId: 'revoke-a' }))
+  assert.equal(result.duplicate, true)
+  assert.notEqual(result.corrected, true)
+  assert.equal(Object.values(state.mastery)[0].correct, 1, '重试撤销 A 不能误删 B')
+  // 换新 revokeId 再撤销已不存在的 A：同样幂等返回，不回退删最新证据 B
+  ;({ state, result } = dispatch(state, { type: 'answer', text: '', correctsPrevious: true, targetEvidenceId: evidenceA, revokeId: 'revoke-a-2' }))
+  assert.equal(result.duplicate, true)
+  assert.equal(Object.values(state.mastery)[0].correct, 1, '目标已撤销时绝不回退删除最新证据')
+  assert.equal(state.lastEvidenceUndo.evidenceId, evidenceB, 'B 的撤销快照仍在')
+  // 只给 revokeId 不给 targetEvidenceId：拒绝执行，不误删
+  ;({ state, result } = dispatch(state, { type: 'answer', text: '', correctsPrevious: true, revokeId: 'revoke-no-target' }))
+  assert.notEqual(result.corrected, true)
+  assert.equal(Object.values(state.mastery)[0].correct, 1)
+  // 精确撤销 B 仍走通
+  ;({ state, result } = dispatch(state, { type: 'answer', text: '', correctsPrevious: true, targetEvidenceId: evidenceB, revokeId: 'revoke-b' }))
+  assert.equal(result.corrected, true)
+  assert.equal(Object.values(state.mastery).reduce((n, r) => n + (r.correct || 0), 0), 0)
+})
+
+test('缺失 confidence 的明确 verdict 降级 unclear 不记账，补上后同 callId 可重记', () => {
+  let { state, result } = dispatch(emptyState(), {
+    type: 'plan', topic: '机会成本',
+    steps: [{ concept: '机会成本定义', goal: '放弃的最高价值', check: '机会成本是什么？', difficulty: 1 }],
+  })
+  // verdict=correct 但缺 confidence
+  ;({ state, result } = dispatch(state, { type: 'answer', text: '机会成本是放弃的最高价值', verdict: 'correct', callId: 'nc1' }))
+  assert.equal(result.judgement, 'unclear', '缺 confidence 不能全额记账')
+  assert.equal(Object.values(state.mastery).reduce((n, r) => n + r.evidence, 0), 0, '不更新掌握度证据')
+  assert.equal(state.processedAnswers.length, 0, '不消费 callId')
+  assert.equal(result.evidenceId, null)
+  // confidence 显式 null / 0 同样不记账（Number(null)=0 的坑）
+  ;({ state, result } = dispatch(state, { type: 'answer', text: '机会成本是放弃的最高价值', verdict: 'correct', confidence: null, callId: 'nc1' }))
+  assert.equal(result.judgement, 'unclear')
+  ;({ state, result } = dispatch(state, { type: 'answer', text: '就是花掉的钱', verdict: 'incorrect', confidence: 0, errorType: 'concept', callId: 'nc2' }))
+  assert.equal(result.judgement, 'unclear')
+  assert.equal(Object.values(state.mastery).reduce((n, r) => n + r.evidence + r.wrong, 0), 0)
+  // 补上 confidence 后同一 callId 重记成功
+  ;({ state, result } = dispatch(state, { type: 'answer', text: '机会成本是放弃的最高价值', verdict: 'correct', confidence: 0.9, callId: 'nc1' }))
+  assert.notEqual(result.duplicate, true)
+  assert.equal(Object.values(state.mastery)[0].correct, 1)
+  assert.ok(result.evidenceId)
+})
+
+test('无 callId 指纹兜底：时间窗内相同答案去重，超窗后可再成新证据', () => {
+  let { state, result } = dispatch(emptyState(), {
+    type: 'plan', topic: '机会成本',
+    steps: [{ concept: '机会成本定义', goal: '放弃的最高价值', check: '机会成本是什么？', difficulty: 1 }],
+  })
+  const t0 = 1800000000000
+  const answer = { type: 'answer', text: '就是花掉的钱', verdict: 'incorrect', confidence: 0.9, errorType: 'concept' }
+  ;({ state, result } = dispatch(state, { ...answer, now: t0 }))
+  assert.equal(Object.values(state.mastery)[0].wrong, 1)
+  // 窗内（30 秒后）相同答案、无 callId：视为重试去重（标点/空格差异也算同一回答）
+  ;({ state, result } = dispatch(state, { ...answer, text: '就是 花掉的钱', now: t0 + 30000 }))
+  assert.equal(result.duplicate, true, '时间窗内相同答案去重')
+  assert.equal(Object.values(state.mastery)[0].wrong, 1, '不重复记账')
+  // 窗外（61 秒后）相同答案：合法重复作答，成为新证据
+  ;({ state, result } = dispatch(state, { ...answer, now: t0 + 61000 }))
+  assert.notEqual(result.duplicate, true, '超窗后相同答案允许再成新证据')
+  assert.equal(Object.values(state.mastery)[0].wrong, 2)
+  // 窗内不同答案不受影响
+  ;({ state, result } = dispatch(state, { type: 'answer', text: '机会成本是放弃的最高价值', verdict: 'correct', confidence: 0.9, now: t0 + 62000 }))
+  assert.notEqual(result.duplicate, true)
+  assert.equal(Object.values(state.mastery)[0].correct, 1)
 })

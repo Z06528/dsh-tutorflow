@@ -62,7 +62,7 @@ description: 像私人教师那样讲任何科目：先判断要不要上课，�
 | `tutorflow_plan` | 想让路线更贴合内容时，自己提交 3–6 步（每步一个概念名 + 一道检查题）。 |
 | `tutorflow_ingest` | 学生给了一堆资料时，盘点后提交概念清单（带出处与优先级）；一批讲完传 `continue` 继续排队的。 |
 | `tutorflow_recall` | 学生问起以前学过的内容时，先回忆本地记录（DSH 0.4 还搜以前的会话），不要凭印象编造。 |
-| `tutorflow_answer` | 学生每答一次就调用。带上 `verdict` 与 `errorType`；学生自报确定度时带 `studentConfidence`（guess/hesitant/confident），没说不要替他填。 |
+| `tutorflow_answer` | 学生每答一次就调用。带上 `verdict`、`errorType` 与 `confidence`（对判定的把握 0–1，明确 verdict 必须带，缺失或低于 0.4 不记账）；判定误判撤销时带 `targetEvidenceId`（记账返回的 evidenceId）+ `revokeId`；学生自报确定度时带 `studentConfidence`（guess/hesitant/confident），没说不要替他填。 |
 | `tutorflow_hint` | 分级提示：`light` 指方向，`idea` 给思路，`formula` 给关键式，`solution` 给完整解答。 |
 | `tutorflow_plot` | 画本地 SVG 图。 |
 | `tutorflow_mode` | 换姿态：系统学习 / 解题带练 / 查漏补缺 / 快速解释 / 自主探索。 |

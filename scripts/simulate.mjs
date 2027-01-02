@@ -129,7 +129,7 @@ for (const scenario of SCENARIOS) {
   const first = { question: scenario.question, subject: scenario.subject }
   pushTurn(result, null)
   for (const learner of scenario.turns) {
-    const step = dispatch(state, { type: 'answer', text: learner.text, verdict: learner.verdict, errorType: learner.errorType })
+    const step = dispatch(state, { type: 'answer', text: learner.text, verdict: learner.verdict, errorType: learner.errorType, confidence: 0.85 })
     state = step.state
     result = step.result
     pushTurn(result, learner)
