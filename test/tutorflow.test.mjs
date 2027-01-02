@@ -13,7 +13,7 @@ import { classify } from '../lib/taxonomy.js'
 import { createStore, normalize } from '../lib/store.js'
 import { apply, createTutorTools, name } from '../index.js'
 import { recallLocal, recallSessions } from '../lib/recall.js'
-import { chartWorth } from '../lib/moves.js'
+import { chartWorth, selectMove } from '../lib/moves.js'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const forbidden = /openai\.com|googleapis\.com|jsdelivr\.net|unpkg\.com|fonts\.gstatic|cdnjs\.cloudflare/
@@ -772,7 +772,7 @@ test('回忆：DSH 0.4 会话搜索只搜当前工作区并排除当前会话', 
 
 test('适配 DSH 0.4：版本范围放宽且客户端注册侧栏入口', () => {
   const pkg = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8'))
-  assert.equal(pkg.version, '0.7.0')
+  assert.equal(pkg.version, '0.7.1')
   assert.match(pkg.engines.dsh, /<0\.5\.0-0/)
   for (const range of Object.values(pkg.peerDependencies)) assert.match(range, /<0\.5\.0-0/)
   const client = readFileSync(path.join(root, 'client.browser.js'), 'utf8')
@@ -1060,4 +1060,110 @@ test('先猜后讲边界：零基础与难度 1 不硬猜', () => {
     steps: [{ concept: '机会成本定义', goal: '放弃的最高价值', check: '机会成本是什么？', difficulty: 1 }],
   })
   assert.equal(planned.result.awaitingPrediction, false)
+})
+
+
+/* ------------------------------------------------------------------ *
+ * 核心引擎审计修复（0.7.1）：证据防重复/防误判/防丢失
+ * ------------------------------------------------------------------ */
+
+test('H3 状态文件损坏隔离备份不静默清零，M6 reset 需确认且 export 真导出', () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'tutorflow-corrupt-'))
+  try {
+    const store = createStore(dir)
+    store.write({ ...emptyState(), topic: '旧记录' })
+    writeFileSync(store.file, '{损坏的 json')
+    const recovered = store.read()
+    assert.equal(recovered.topic, '')
+    assert.ok(recovered.recoveryNotice?.backup, '应给出可感知恢复信息')
+    assert.ok(readdirSync(dir).some((f) => f.startsWith('state.corrupt-')), '坏文件应被隔离备份')
+    // 隔离后写入新状态不影响备份里的原始损坏内容
+    store.write({ ...emptyState(), topic: '新记录' })
+    assert.equal(store.read().topic, '新记录')
+    assert.ok(readdirSync(dir).some((f) => f.startsWith('state.corrupt-')))
+    // reset 无确认不清，带确认才清
+    let out = dispatch(store.read(), { type: 'progress', action: 'reset' })
+    assert.equal(out.state.topic, '新记录')
+    assert.equal(out.result.progressAction, 'reset-unconfirmed')
+    out = dispatch(out.state, { type: 'progress', action: 'export' })
+    assert.match(out.result.exportJson, /新记录/)
+    out = dispatch(out.state, { type: 'progress', action: 'reset', confirm: 'reset' })
+    assert.equal(out.state.topic, '')
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('H4+M2 看完解答按 solution 记 assisted，提示只升不降', () => {
+  let { state } = dispatch(emptyState(), { type: 'start', topic: '概率密度函数', note: '我不理解概率密度函数' })
+  ;({ state } = dispatch(state, { type: 'hint', level: 'formula' }))
+  ;({ state } = dispatch(state, { type: 'hint', level: 'light' }))
+  assert.equal(state.focus.hintLevel, 'formula', '降级提示不能洗白深度')
+  ;({ state } = dispatch(state, { type: 'hint', level: 'solution' }))
+  assert.equal(state.focus.hintLevel, 'solution')
+  ;({ state } = dispatch(state, { type: 'answer', text: '密度是单位长度上的概率', verdict: 'correct' }))
+  const row = Object.values(state.mastery)[0]
+  assert.equal(row.assisted, 1)
+  assert.equal(row.independent, 0)
+})
+
+test('H1+H2 callId 幂等不重复记账，低置信判定降级，correctsPrevious 可撤销', () => {
+  let { state } = dispatch(emptyState(), { type: 'start', topic: '概率密度函数', note: '我不理解概率密度函数' })
+  let result
+  ;({ state, result } = dispatch(state, { type: 'answer', text: '密度是单位长度上的概率', verdict: 'correct', callId: 'a1' }))
+  const ev1 = Object.values(state.mastery)[0].evidence
+  ;({ state, result } = dispatch(state, { type: 'answer', text: '密度是单位长度上的概率', verdict: 'correct', callId: 'a1' }))
+  assert.equal(result.duplicate, true)
+  assert.equal(Object.values(state.mastery)[0].evidence, ev1, '重复调用不重复记账')
+  // 低置信误判不进账
+  const before = Object.values(state.mastery).reduce((n, r) => n + r.evidence + r.wrong, 0)
+  ;({ state, result } = dispatch(state, { type: 'answer', text: '密度和概率是一回事', verdict: 'incorrect', errorType: 'concept', confidence: 0.05, studentConfidence: 'confident' }))
+  assert.equal(result.judgement, 'unclear')
+  assert.equal(Object.values(state.mastery).reduce((n, r) => n + r.evidence + r.wrong, 0), before, '低置信判定不污染账本')
+  // 纠正通道：记一条错账再撤销
+  ;({ state } = dispatch(state, { type: 'answer', text: '密度就是某一点的概率', verdict: 'incorrect', errorType: 'concept', confidence: 0.9 }))
+  assert.equal(Object.values(state.mastery).reduce((n, r) => n + r.wrong, 0), 1)
+  ;({ state, result } = dispatch(state, { type: 'answer', text: '', correctsPrevious: true }))
+  assert.equal(result.corrected, true)
+  assert.equal(Object.values(state.mastery).reduce((n, r) => n + r.wrong, 0), 0, '撤销后恢复记账前')
+})
+
+test('H5 锁文件+版本号：并发 transact 不丢更新，陈旧锁可回收，版本冲突拒绝覆盖', () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'tutorflow-lock-'))
+  try {
+    const a = createStore(dir)
+    const b = createStore(dir)
+    a.write({ ...emptyState(), topic: '初始' })
+    a.transact((s) => ({ state: { ...s, subject: '数学' }, result: null }))
+    b.transact((s) => ({ state: { ...s, chapter: '第一章' }, result: null }))
+    const final = a.read()
+    assert.equal(final.subject, '数学')
+    assert.equal(final.chapter, '第一章', '后写者不能覆盖先写者字段')
+    assert.throws(() => a.write({ ...final, topic: '覆盖' }, 0), /拒绝覆盖/)
+    // 陈旧锁（死进程）可回收
+    writeFileSync(path.join(dir, 'state.lock'), JSON.stringify({ pid: 999999, at: Date.now() - 60000 }))
+    b.write({ ...b.read(), topic: '回收后' })
+    assert.equal(a.read().topic, '回收后')
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('M3+M9+M10 输入防御：坏状态不抛错不 NaN，非法 verdict 不推进不记账', () => {
+  const bad = normalize({
+    history: 'nope', exercises: [null, { ok: 1 }], mistakes: 42,
+    plan: { cursor: 99, steps: [null, { concept: '甲', difficulty: 'x', asked: 'y' }, 'junk'] },
+    mastery: { x: { label: '甲', score: 'NaN', evidence: 'z', errors: { concept: '2', bad: 'no' }, days: [1, '2027-01-01'] } },
+    focus: { hintLevel: 'bogus', wrongStreak: 'x' },
+  })
+  assert.equal(bad.plan.steps.length, 1)
+  assert.equal(bad.plan.cursor, 1)
+  assert.ok(Number.isFinite(bad.mastery.x.score))
+  assert.equal(bad.focus.hintLevel, null)
+  const out = dispatch(bad, { type: 'progress', action: 'get' })
+  assert.ok(out.result.say)
+  assert.equal(selectMove({ step: null, mode: 'scaffold', verdict: 'foo', evidenceAtStep: 99, evidenceRequired: 0 }).kind, 'probe')
+  const row = applyEvidence(null, { label: '甲', verdict: 'foo' })
+  assert.equal(row.evidence, 0, '非法 verdict 不记账')
+  const row2 = applyEvidence(null, { label: '甲', verdict: 'incorrect', errorType: '任意键' })
+  assert.deepEqual(row2.errors, {}, 'errorType 白名单外不进画像')
+  let capped = null
+  for (let i = 0; i < 45; i += 1) capped = applyEvidence(capped, { label: '甲', verdict: 'correct', at: Date.now() + i * 86400000 })
+  assert.ok(capped.evidence <= 40, 'MAX_EVIDENCE 生效')
 })

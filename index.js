@@ -74,6 +74,9 @@ const STEP_ITEM = {
  */
 export function createTutorTools(store, host = {}) {
   const commit = (action) => {
+    // 锁内 read→dispatch→write：多进程不丢更新；reset 确认后先备份再清。
+    if (action.type === 'progress' && action.action === 'reset' && action.confirm === 'reset') store.backup?.()
+    if (typeof store.transact === 'function') return store.transact((before) => dispatch(before, action))
     const { state, result } = dispatch(store.read(), action)
     store.write(state)
     return result
@@ -177,11 +180,13 @@ export function createTutorTools(store, host = {}) {
         judgement: { type: 'string', enum: VERDICT_ENUM, description: 'verdict 的旧名字，二者等价。' },
         errorType: { type: 'string', enum: ERROR_ENUM, description: '错在哪一类：概念、步骤、计算、审题、记忆、表达。' },
         evidence: { type: 'string', description: '一句话说清缺了什么，会写进记忆。' },
-        confidence: { type: 'number', description: '0 到 1，你对这次判定的把握（模型的把握，不是学生的）。' },
+        confidence: { type: 'number', description: '0 到 1，你对这次判定的把握（模型的把握，不是学生的）。低于 0.4 引擎会把判定降级为 unclear 追问、不记账，防误判污染掌握度。' },
+        callId: { type: 'string', description: '幂等键：为这一次学生回答生成一个稳定 ID，宿主/模型重试同一回答时复用同一个 callId，引擎不会重复记账推进。' },
+        correctsPrevious: { type: 'boolean', description: '撤销最近一条已记账证据（判定误判时用）。传 true 时只撤销不记新账，撤销后按更正判定重新调用本工具。' },
         studentConfidence: { type: 'string', enum: ['guess', 'hesitant', 'confident'], description: '学生自报确定度：guess 猜的 / hesitant 没把握 / confident 确定。关键检查题顺带问一句即可，不要每题审问；学生没说就不要填、更不要替他猜。自报只作参考，引擎会与对错、提示深度对照记账并长期算校准度。' },
       },
       required: ['text'],
-      run: (args) => commit({ type: 'answer', text: args.text, verdict: args.verdict, judgement: args.judgement, errorType: args.errorType, evidence: args.evidence, confidence: args.confidence, studentConfidence: args.studentConfidence }),
+      run: (args) => commit({ type: 'answer', text: args.text, verdict: args.verdict, judgement: args.judgement, errorType: args.errorType, evidence: args.evidence, confidence: args.confidence, studentConfidence: args.studentConfidence, callId: args.callId, correctsPrevious: args.correctsPrevious }),
     }),
     tool({
       name: 'tutorflow_hint',
@@ -267,6 +272,7 @@ export function createTutorTools(store, host = {}) {
         chapter: { type: 'string', description: '章节。' },
         pace: { type: 'string', enum: ['slow', 'normal'], description: '节奏。' },
         modelTier: { type: 'string', enum: ['small', 'standard', 'strong'], description: '模型能力档。small 时引擎承担更多判断。' },
+        confirm: { type: 'string', description: 'action=reset 时必须传 "reset" 才真的清除（会先备份旧文件）；不传只提示确认、不清记录。' },
       },
       required: ['action'],
       run: (args) => commit({ type: 'progress', ...args }),

@@ -4,7 +4,8 @@
 
 ## 这是什么
 
-`dsh-tutorflow` 0.2.1，DeepSeek Harness 0.2.x 的宿主插件（bundle）。
+`dsh-tutorflow` 0.7.0，DeepSeek Harness 宿主插件（bundle），适配 DSH >=0.2.0-0 <0.5.0-0，Node >=22.19.0。
+本文下半部分保留 0.2.x 时期的交付记录供追溯；当前版本功能以 README 变更记录为准（0.3.0 跨会话回忆、0.4.0 掌握度分开记、0.5.0 资料摄入、0.6.0 确定度三维记账、0.7.0 先猜后讲），工具共 9 个，测试 50 项。
 定位已从「概率论教学插件」改为**通用教学增强**：它不教具体知识，它给模型一套会教书的方法。
 
 不调自己的模型、不联网、不上传对话。教学用宿主里已配置的模型。
@@ -31,7 +32,7 @@
 | 路径 | 作用 |
 | --- | --- |
 | `cordis.patch.yml` | `dsh.bundle` 补丁，插入 `id: tutorflow` / `name: dsh-tutorflow` |
-| `index.js` | `apply(ctx)`：7 个工具 + 系统提示段 + 运行时技能 |
+| `index.js` | `apply(ctx)`：9 个工具 + 系统提示段 + 运行时技能 |
 | `lib/engine.js` | 纯函数 `dispatch(state, action)` |
 | `lib/taxonomy.js` | 问题分类（零课程） |
 | `lib/plan.js` | 路线骨架与校验 |
@@ -47,7 +48,7 @@
 | `docs/ARCHITECTURE.md` | 审查结论与通用教学架构 |
 | `docs/TEST-REPORT.md` | 跨学科测试报告、失败案例与修复 |
 | `scripts/simulate.mjs` | 生成跨学科教学轨迹，供模型在环测试 |
-| `test/tutorflow.test.mjs` | 36 项 |
+| `test/tutorflow.test.mjs` | 50 项（0.7.0） |
 | `icon.svg` / `locale/` | 插件市场展示元数据 |
 
 ## 验证状态

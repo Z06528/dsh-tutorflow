@@ -121,7 +121,7 @@ dsh plugin --profile web remove dsh-tutorflow
 
 ```sh
 cd dsh-tutorflow
-node --test test/tutorflow.test.mjs     # 47 项
+node --test test/tutorflow.test.mjs     # 55 项
 node scripts/simulate.mjs /tmp/trace.json   # 生成跨学科教学轨迹，供模型在环测试
 npm pack
 ```
@@ -132,6 +132,19 @@ npm pack
 跨学科测试报告与已知问题见 [docs/TEST-REPORT.md](docs/TEST-REPORT.md)。
 
 ## 更新日志
+
+### 0.7.1 — 核心引擎审计修复：证据防重复、防误判、防丢失
+
+- 状态文件损坏不再静默清零：坏文件隔离备份为 `state.corrupt-<时间>.json` 并给出恢复提示；
+  `progress reset` 必须带 `confirm: "reset"`（先备份旧文件），`export` 真导出记录本体。
+- 看完完整解答后答对按 solution 权重记靠提示完成；提示等级只升不降，防降级洗白。
+- `tutorflow_answer` 新增可选 `callId` 幂等键（重试复用同一 ID 不重复记账推进）与
+  `correctsPrevious` 撤销最近一条误判证据；模型判定把握低于 0.4 时降级为 unclear
+  追问、不进账本。旧调用不传新参数行为不变。
+- 多进程并发：锁文件互斥（含陈旧锁回收与等待超时）+ 状态版本号乐观校验，
+  锁内 read→dispatch→write，不再 last-write-wins 丢更新，也不重放有副作用的动作。
+- 输入防御：坏状态 normalize 类型校验（NaN/越界/非对象步骤不抛错），
+  非法 verdict 不推进不记账，errorType 白名单，证据计数封顶。测试 50 → 55 项。
 
 ### 0.7.0 — 先猜后讲：先下注，再对照，然后才讲
 
