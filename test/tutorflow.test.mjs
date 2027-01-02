@@ -988,3 +988,76 @@ test('引擎三维分支：猜对不推进、自信答错先问依据，工具�
   const answer = tools.find((t) => t.name === 'tutorflow_answer')
   assert.ok(JSON.stringify(answer).includes('studentConfidence'))
 })
+
+test('先猜后讲记账：猜错不扣分、自信猜错标风险、猜对不算独立证据', async () => {
+  const { applyPrediction } = await import('../lib/mastery.js')
+  const miss = applyPrediction(null, { label: '甲概念', verdict: 'incorrect', selfConfidence: 'guess' })
+  assert.equal(miss.score, 30)
+  assert.equal(miss.predictions, 1)
+  assert.equal(miss.predictionMisses, 1)
+  assert.equal(miss.misconceptionRisk, false)
+  assert.equal(miss.wrong, 0)
+
+  const confidentMiss = applyPrediction(null, { label: '甲概念', verdict: 'incorrect', selfConfidence: 'confident' })
+  assert.equal(confidentMiss.score, 30)
+  assert.equal(confidentMiss.confidentPredictionMisses, 1)
+  assert.equal(confidentMiss.misconceptionRisk, true)
+
+  const hit = applyPrediction(null, { label: '甲概念', verdict: 'correct', selfConfidence: 'confident' })
+  assert.equal(hit.predictionHits, 1)
+  assert.equal(hit.independent, 0)
+  assert.equal(hit.evidence, 0)
+  assert.equal(hit.selfReports, 1)
+
+  const noGuess = applyPrediction(null, { label: '甲概念', verdict: 'unclear' })
+  assert.equal(noGuess.predictions, 1)
+  assert.equal(noGuess.predictionHits + noGuess.predictionMisses, 0)
+})
+
+test('引擎先猜后讲：新步先下注，猜错走对照不推进，之后正常记账', () => {
+  let { state, result } = dispatch(emptyState(), { type: 'start', question: '什么是机会成本？' })
+  ;({ state, result } = dispatch(state, {
+    type: 'plan',
+    topic: '机会成本',
+    steps: [
+      { concept: '机会成本定义', goal: '放弃的最高价值', check: '机会成本是什么？', difficulty: 2 },
+      { concept: '沉没成本', goal: '已付出不可回收', check: '沉没成本该不该影响决策？', difficulty: 3 },
+    ],
+  }))
+  assert.equal(result.awaitingPrediction, true)
+  assert.match(result.say, /先猜后讲/)
+  assert.match(result.say, /能对照判定/)
+
+  ;({ state, result } = dispatch(state, { type: 'answer', text: '我猜机会成本就是花掉的钱，我很确定', verdict: 'incorrect', errorType: 'concept', studentConfidence: 'confident' }))
+  assert.equal(result.moveKind, 'predict-contrast')
+  assert.equal(result.advance, false)
+  assert.match(result.say, /并排/)
+  assert.match(result.say, /自信猜错/)
+  assert.equal(result.awaitingPrediction, false)
+  const row = Object.values(state.mastery)[0]
+  assert.equal(row.predictions, 1)
+  assert.equal(row.misconceptionRisk, true)
+  assert.equal(row.wrong, 0)
+  assert.equal(state.focus.wrongStreak, 0)
+
+  // 对照之后同一检查题的正式回答走正常记账。
+  ;({ state, result } = dispatch(state, { type: 'answer', text: '机会成本是放弃的最高价值选项', verdict: 'correct' }))
+  assert.notEqual(result.moveKind, 'predict-contrast')
+  assert.equal(Object.values(state.mastery)[0].correct, 1)
+})
+
+test('先猜后讲边界：零基础与难度 1 不硬猜', () => {
+  let { state, result } = dispatch(emptyState(), { type: 'start', question: '为什么天空是蓝色的？' })
+  ;({ state, result } = dispatch(state, { type: 'answer', text: '不知道，只是听说过散射这个词' }))
+  assert.equal(state.level, 'beginner')
+  assert.equal(result.awaitingPrediction, false)
+  assert.doesNotMatch(result.say, /先猜后讲/)
+
+  let s2 = dispatch(emptyState(), { type: 'start', question: '什么是机会成本？' }).state
+  const planned = dispatch(s2, {
+    type: 'plan',
+    topic: '机会成本',
+    steps: [{ concept: '机会成本定义', goal: '放弃的最高价值', check: '机会成本是什么？', difficulty: 1 }],
+  })
+  assert.equal(planned.result.awaitingPrediction, false)
+})
